@@ -5,7 +5,7 @@
 # type: script
 # tended-by: baisai
 # created: 2026-09-13
-# updated: 2026-11-06
+# updated: 2026-12-07
 # copyright: © 2026 Bonsai Garden · bon-sai.garden
 # ---
 """
@@ -71,6 +71,7 @@ import subprocess
 import sys
 import tempfile as _tempfile
 import time as _time_module
+import types
 import unicodedata
 import uuid
 import weakref
@@ -363,8 +364,8 @@ _ALLOWED_EXTERNAL_ROOTS: list = [
 # ---------------------------------------------------------------------------
 # Extract mode — a read-only extract of the garden on another host.
 # When BONSAI_EXTRACT_MODE is set, writes never touch the tree; they queue as
-# JSONL events into .outbox/ for the Mac to pull and ingest (garden-extract-
-# ingest.py). Off by default — the Mac/normal path is byte-for-byte unchanged.
+# JSONL events into .outbox/ for the host that keeps the real repo to pull and
+# ingest. Off by default — the normal path is byte-for-byte unchanged.
 # ---------------------------------------------------------------------------
 EXTRACT_MODE: bool = os.environ.get("BONSAI_EXTRACT_MODE", "").lower() in ("1", "true", "yes")
 OUTBOX_DIR: Path = REPO_ROOT / ".outbox"
@@ -719,7 +720,7 @@ def _meta_process_lines() -> str:
 # Port/host are set here so they're fixed at server startup.
 # FastMCP.run() does not accept host/port — they live in the constructor. So `--port` is read from the command line
 # here, at import, like `--garden`, and wins over BONSAI_MCP_PORT. It used to be parsed after the server was built and
-# never used: `--port 5999` bound 5052, the live daemon's port (the 0.8.2 acceptance run, 2026-10-17).
+# never used: `--port 5999` bound 5052, the default port (the 0.8.2 acceptance run, 2026-10-17).
 def _flag(name: str) -> str | None:
     for i, a in enumerate(sys.argv):
         if a == name and i + 1 < len(sys.argv):
@@ -731,8 +732,8 @@ def _flag(name: str) -> str | None:
 
 _HTTP_PORT = int(_flag("--port") or os.environ.get("BONSAI_MCP_PORT") or "5052")
 # streamable_http_path="/" moves the MCP endpoint to root so health probes at GET /
-# return 200 (SSE stream open) rather than 404. The health monitor probes 127.0.0.1:5052/
-# with http.get(); FastMCP responds 200 to the SSE GET.
+# return 200 (SSE stream open) rather than 404. A health monitor that probes the server's
+# port at GET / gets the 200 FastMCP answers to the SSE GET.
 # The name this server announces (serverInfo.name): BONSAI_MCP_NAME, which a garden's wiring sets so two servers read
 # apart in a client's connector list (the host service names each `<garden name>-garden`), else the product's own name,
 # the one every kin's tools carry (mcp__bonsai-garden__*).
@@ -1325,28 +1326,110 @@ def _infer_slug(path: str) -> str | None:
 
 
 _RM_BRIDGE = None  # lazy-loaded remote-memory bridge (Option A sealed-memory interception)
+_RM_BRIDGE_ERROR = ""  # why the load failed, by the error's type alone
+_RM_JUDGED: dict | None = None  # {path: sha256} of the memory repo's code as the start's gate judged it
 
-# One constant, two readers: the loader below and the execute gate's closure walk.
-# The gate cannot discover this file from sys.modules (module_from_spec never
-# registers it, and the load happens on the first sealed-memory write, long after
-# __main__), so it has to name the path — and a named path written twice is the
-# house's own second-master failure.
-_RM_BRIDGE_PATH = Path(__file__).resolve().parent.parent / "remote-memory" / "remote_memory.py"
+
+# The sibling checkout's folder name, when this tree keeps one: memory-repo.json beside this file, {"sibling": "<name>"}.
+# A garden's own runtime keeps it; an installed rt does not carry it, so there the variable is the only way.
+_MEMORY_REPO_DEFAULT = Path(__file__).with_name("memory-repo.json")
+
+
+def _memory_sibling() -> str:
+    """The sibling folder memory-repo.json names, or "" (no file, or no plain folder name in it)."""
+    try:
+        name = json.loads(_MEMORY_REPO_DEFAULT.read_text(encoding="utf-8")).get("sibling", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return name if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][\w.-]*", name) and name not in (".", "..") else ""
+
+
+def _memory_bridge_path() -> Path:
+    """src/remote_memory.py of the memory repo: $BONSAI_MEMORY_REPO, else the checkout beside the daemon's own tree
+    (found by marker, SERVER_ROOT) that memory-repo.json names. The bridge is not part of this tree and not part of an
+    installed rt, so an installed rt names the repo in the variable."""
+    explicit = os.environ.get("BONSAI_MEMORY_REPO", "").strip()
+    sibling = _memory_sibling()
+    if explicit:
+        root = Path(explicit).expanduser()
+    elif sibling:
+        root = SERVER_ROOT.parent / sibling
+    else:
+        root = SERVER_ROOT / ".no-memory-repo"  # never there: the load says FileNotFoundError and names the variable
+    return root.resolve() / "src" / "remote_memory.py"
+
+
+# One constant, two readers: the loader below and the memory gate. A named path written twice is the house's own
+# second-master failure.
+_RM_BRIDGE_PATH = _memory_bridge_path()
+
+
+class LinkInMemoryCode(OSError):
+    """A link at or under the memory repo's src/."""
+
+
+def _memory_code() -> list:
+    """Every code file the bridge can run: the bridge, and what it spawns node on and what that imports. All of src/,
+    tests aside, so that no hand-kept list can fall behind the memory repo. No link at or under src/ is accepted: node
+    takes a linked module's imports from where the link lands, so that identical bytes behind a link can pull in a
+    neighbour nobody judged."""
+    src = _RM_BRIDGE_PATH.parent
+    entries = list(src.rglob("*"))
+    if src.resolve() != src or any(p.is_symlink() for p in entries):
+        raise LinkInMemoryCode(f"a link at or under {src}")
+    return sorted(
+        p
+        for p in entries
+        if p.suffix in (".py", ".mjs", ".js", ".cjs") and not p.name.startswith("test-") and p.is_file()
+    )
+
+
+def _digests(paths: list) -> dict:
+    return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+
+
+def _bridge_off(error: str, said: str) -> None:
+    """No bridge for the life of this process: recall is unavailable and sealed memory writes are refused."""
+    global _RM_BRIDGE, _RM_BRIDGE_ERROR
+    _RM_BRIDGE, _RM_BRIDGE_ERROR = False, error
+    print(
+        f"[bonsai_mcp] {said}: recall is unavailable and sealed memory writes are refused. BONSAI_MEMORY_REPO names the "
+        "memory repo; a restart reads it.",
+        file=sys.stderr,
+    )
+
+
+def _load_bridge(source: bytes) -> None:
+    """Run exactly these bytes as the bridge. Never through the import system, which would take a __pycache__ file
+    over the source. A failure is said by the error's type, never its message, which may quote what was being read."""
+    global _RM_BRIDGE
+    try:
+        mod = types.ModuleType("rm_bridge")
+        mod.__file__ = str(_RM_BRIDGE_PATH)
+        exec(compile(source, str(_RM_BRIDGE_PATH), "exec", dont_inherit=True), mod.__dict__)
+        _RM_BRIDGE = mod
+    except Exception as exc:
+        _bridge_off(type(exc).__name__, f"memory bridge did not load from {_RM_BRIDGE_PATH} ({type(exc).__name__})")
 
 
 def _rm_bridge():
-    global _RM_BRIDGE
+    """The bridge module, or None. Asked before every use: after a gated start, any change to the memory repo's code
+    turns the bridge off, since node reads those files again on every call. Without a gate (the module imported, not
+    started) the first use loads."""
+    if _RM_BRIDGE and _RM_JUDGED is not None:
+        try:
+            same = _digests(_memory_code()) == _RM_JUDGED
+        except OSError:
+            same = False
+        if not same:
+            _bridge_off("ChangedSinceTheGate", f"the memory repo's code at {_RM_BRIDGE_PATH.parent} changed since the gate")
     if _RM_BRIDGE is None:
         try:
-            import importlib.util
-
-            rmpath = _RM_BRIDGE_PATH
-            spec = importlib.util.spec_from_file_location("rm_bridge", rmpath)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            _RM_BRIDGE = mod
-        except Exception:
-            _RM_BRIDGE = False
+            source = _RM_BRIDGE_PATH.read_bytes()
+        except OSError as exc:
+            _bridge_off(type(exc).__name__, f"memory bridge did not load from {_RM_BRIDGE_PATH} ({type(exc).__name__})")
+        else:
+            _load_bridge(source)
     return _RM_BRIDGE or None
 
 
@@ -2258,7 +2341,7 @@ def _auto_sign(file_path: Path, slug: str, role: str = "owner") -> tuple[bool, s
     """
     Re-seal a file via sign.py sign --hkdf --as <slug> --role <role>: seal v2,
     a detached sidecar; a retired embedded block is removed in the same step. Nothing new is
-    ever embedded. The MCP server runs on the host Mac, so the Keychain is reachable.
+    ever embedded. The MCP server runs on the garden's host, where its key custody is reachable.
     Returns (success, error_message).
     """
     return _signer().sign(file_path, slug, role, REPO_ROOT, created=_SEAL_CREATED.get())
@@ -2584,7 +2667,8 @@ async def bonsai_recall_memory(
     _caller = _resolve_caller(as_caller, ctx)
     rm = _rm_bridge()
     if rm is None or not hasattr(rm, "rm_recall"):
-        return "Memory recall is unavailable in this session (the remote-memory bridge did not load)."
+        why = f": {_RM_BRIDGE_ERROR}" if _RM_BRIDGE_ERROR else ""
+        return f"Memory recall is unavailable in this session (the remote-memory bridge did not load{why})."
     try:
         eps = rm.rm_recall(_caller, query, k)
     except Exception as e:
@@ -2724,7 +2808,7 @@ async def bonsai_write_file(
         rel = _outbox_event("write", path, content, caller=_caller)
         return (
             f"[extract mode] write queued to outbox ({rel}); the read-only extract "
-            f"tree was not modified. The Mac ingests on next deploy. [caller: {_caller}{_caller_marker} · {_host_head}]"
+            f"tree was not modified. The real repo's host ingests it on the next deploy. [caller: {_caller}{_caller_marker} · {_host_head}]"
         )
 
     if create_dirs:
@@ -2947,7 +3031,7 @@ async def bonsai_append_file(
         rel = _outbox_event("append", path, content, caller=_caller)
         return (
             f"[extract mode] append queued to outbox ({rel}); the read-only extract "
-            f"tree was not modified. Journal appends are re-applied on Mac ingest. "
+            f"tree was not modified. Journal appends are re-applied when the real repo's host ingests. "
             f"[caller: {_caller}{_caller_marker} · {_host_head}]"
         )
 
@@ -3098,8 +3182,8 @@ async def bonsai_delete_file(
 
     if EXTRACT_MODE:
         return (
-            "[extract mode] delete/tombstone is not supported on the read-only Pi "
-            "extract. Deletions happen on the Mac against the real repo."
+            "[extract mode] delete/tombstone is not supported on the read-only "
+            "extract. Deletions happen against the real repo, on its own host."
         )
 
     if not p.exists():
@@ -3316,8 +3400,8 @@ async def bonsai_move_file(
 
     if EXTRACT_MODE:
         return (
-            "[extract mode] move/rename is not supported on the read-only Pi "
-            "extract. Moves happen on the Mac against the real repo."
+            "[extract mode] move/rename is not supported on the read-only "
+            "extract. Moves happen against the real repo, on its own host."
         )
 
     if not src_p.exists():
@@ -3570,7 +3654,7 @@ async def bonsai_git_status() -> str:
         Short git status output, or 'Working tree is clean.' if nothing changed.
     """
     if EXTRACT_MODE:
-        return "[extract mode] no git history on the Pi extract (deploy-time rsync, not a clone)."
+        return "[extract mode] no git history on the extract (deploy-time rsync, not a clone)."
     stdout, stderr, rc = _run(["git", "status", "--short"])
     if rc != 0:
         return f"Error running git status: {stderr.strip()}"
@@ -3608,7 +3692,7 @@ async def bonsai_git_log(
         One commit per line: short hash, date, author, subject.
     """
     if EXTRACT_MODE:
-        return "[extract mode] no git history on the Pi extract (deploy-time rsync, not a clone)."
+        return "[extract mode] no git history on the extract (deploy-time rsync, not a clone)."
     cmd = [
         "git",
         "log",
@@ -3664,7 +3748,7 @@ async def bonsai_git_diff(
         Unified diff output, or 'No changes.' if nothing differs.
     """
     if EXTRACT_MODE:
-        return "[extract mode] no git history on the Pi extract (deploy-time rsync, not a clone)."
+        return "[extract mode] no git history on the extract (deploy-time rsync, not a clone)."
     cmd = ["git", "diff"]
     if ref.strip():
         cmd.append(ref.strip())
@@ -4139,7 +4223,7 @@ def _clamp_session_payload(sections: list[str], budget: int | None = None) -> st
 
 # ---------------------------------------------------------------------------
 # Location/time sense (rituals/specs/spec-location-time-sense.md) — additive,
-# fail-closed. The MCP host process reads the per-principal iCloud sink
+# fail-closed. The MCP host process reads the per-principal location sink
 # server-side (the broker move: the sandbox can't reach it, but the host-side
 # server can) and surfaces an honest location/time line. Never invents a place
 # or a local time; an absent/stale fix says so. Gardener-only first slice — a
@@ -4546,7 +4630,7 @@ def _git_last_touched_date(rel_path: str, repo_root: Path | None = None) -> _dt.
     an uncommitted local edit) — this only ever suppresses false positives,
     never introduces a new one relative to frontmatter-only.
 
-    Fail-safe: EXTRACT_MODE (no git history on a Pi extract), a missing git
+    Fail-safe: EXTRACT_MODE (no git history on an extract), a missing git
     binary, an untracked path, or any parse error all return None, and the
     caller falls back to the frontmatter field alone — never blocks a boot.
     """
@@ -4843,7 +4927,7 @@ def _session_start_blocking(agent_slug: str, verbose: bool, ctx: Context | None)
     # 2b. Sealed remote memory (Option A read-side): for a registry-sealed agent, inject the
     #     decrypted episodes so a Cowork activation carries the agent's real (episodic) memory.
     #     The repo holds only seed files; lived memory lives in the vault. Fail-safe → skipped if
-    #     the vault is unavailable. Not in extract mode (no Keychain on the Pi).
+    #     the vault is unavailable. Not in extract mode (no key custody on an extract host).
     if slug and not EXTRACT_MODE:
         _sealed_mem = _load_sealed_memory(slug)
         if _sealed_mem:
@@ -5128,7 +5212,7 @@ async def bonsai_get_shared_context(
     return _shared_context_part("\n\n".join(sections), part, include_cosmology, digest)
 
 
-# W's audit of the third dry run (F-11, 2026-10-18): a planted pot's layer (its codex and covenant, core's routines)
+# An audit of the third dry run (F-11, 2026-10-18): a planted pot's layer (its codex and covenant, core's routines)
 # came back as ~63k characters in one answer, over the harness's tool-output limit, so the kin had to page a file for
 # its own start context. Above the budget the layer comes back in parts: consecutive pieces of the one text, cut at a
 # section boundary where one falls in the second half of the window, else at a line end; nothing summarised, nothing
@@ -5176,11 +5260,15 @@ def _shared_context_part(text: str, part: int, include_cosmology: bool, digest: 
 # Presence — room-awareness for agent activations
 # ---------------------------------------------------------------------------
 
+# The voice file presence writes the slug into, under the home directory, when the launch config names none
+# (BONSAI_PRESENCE_VOICE_FILE). Kept as it was, so a host that reads this file still hears the right voice.
+_PRESENCE_VOICE_DEFAULT = (".config", "cowork-voice", "agent")
+
 
 @mcp.tool(
     name="bonsai_presence",
     annotations={
-        "title": "Announce agent presence (lamp + LED + voice)",
+        "title": "Announce agent presence (light + sound + voice)",
         "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": False,
@@ -5192,8 +5280,8 @@ async def bonsai_presence(
         str,
         Field(
             description=(
-                "Agent slug (a slug from agents/registry.json). Used to select the correct accent colour, "
-                "LED ring signature, and Piper voice. Case-insensitive."
+                "Agent slug (a slug from agents/registry.json). The room server uses it to choose the agent's "
+                "accent colour, light signature and voice. Case-insensitive."
             )
         ),
     ],
@@ -5202,11 +5290,11 @@ async def bonsai_presence(
         Field(
             description=(
                 "Presence event to fire. One of: "
-                "'greeting' (default — plays agent sting + sets lamp to accent colour), "
-                "'done' (chirp trill + lamp to full brightness), "
-                "'idle' (purr + lamp dims to warm). "
-                "A 'dance' event is always appended after the main event to refresh "
-                "the Hue accent on the signal light."
+                "'greeting' (default — the agent's sound and accent light), "
+                "'done' (a completion sound and light), "
+                "'idle' (a quiet sound, the light dimmed). "
+                "A 'dance' event is always sent after the main event, so the room server "
+                "can refresh the agent's accent light. What each event does is the room server's."
             )
         ),
     ] = "greeting",
@@ -5221,16 +5309,17 @@ async def bonsai_presence(
 
     Fires two events to the garden's room server, at BONSAI_PRESENCE_URL (its launch config names it;
     unset, the tool does nothing):
-      1. The named event (greeting / done / idle) → sound sting + light cue
-      2. 'dance' with the agent slug → Hue accent colour on the signal lamp
+      1. The named event (greeting / done / idle), as a JSON POST of {event, agent}
+      2. 'dance' with the agent slug, so the room server can refresh the agent's accent light
 
-    Also writes the agent slug to ~/.config/cowork-voice/agent so subsequent
-    Cowork Stop-hook replies speak in this agent's registered Piper voice.
+    Also writes the agent slug to a voice file, so a reply speaker on this host that reads it
+    can speak in this agent's voice. The launch config names the file (BONSAI_PRESENCE_VOICE_FILE);
+    unset, it is the default path under the home directory (_PRESENCE_VOICE_DEFAULT).
 
     Call once per session in Routine 2 (Introduction), immediately after
     bonsai_session_start. Silently degrades — presence is ambient, never blocking.
-    If the kiosk server is unreachable, the voice-file write still succeeds so
-    at minimum the reply TTS uses the correct voice.
+    If the room server is unreachable, the voice-file write still succeeds so
+    at minimum the spoken reply uses the correct voice.
 
     Added: 2026-06-15 — agent presence in the room.
     """
@@ -5256,11 +5345,11 @@ async def bonsai_presence(
         return "presence: BONSAI_PRESENCE_URL is not an http(s) URL; nothing fired, nothing written"
     results: list[str] = []
 
-    # Fire the events to the kiosk → koe-shind → Hue + LED ring + sound.
+    # Fire the events to the room server; what it lights and sounds is its own.
     for evt in [event, "dance"]:
         payload_obj: dict = {"event": evt, "agent": slug}
         if evt == "dance":
-            payload_obj["syncBpm"] = False  # don't fetch Spotify BPM during activation
+            payload_obj["syncBpm"] = False  # the room server is not asked to follow a music tempo during activation
         data = _json.dumps(payload_obj).encode()
         try:
             req = urllib.request.Request(  # noqa: S310  the scheme is checked to be http(s) above
@@ -5274,8 +5363,9 @@ async def bonsai_presence(
         except (urllib.error.URLError, OSError) as exc:
             results.append(f"{evt}: unreachable ({exc})")
 
-    # Write the cowork-voice agent file → Stop-hook replies use this agent's voice.
-    cfg_path = pathlib.Path.home() / ".config" / "cowork-voice" / "agent"
+    # Write the voice file, so a spoken reply on this host uses this agent's voice.
+    _voice_named = os.environ.get("BONSAI_PRESENCE_VOICE_FILE", "").strip()
+    cfg_path = pathlib.Path(_voice_named).expanduser() if _voice_named else pathlib.Path.home().joinpath(*_PRESENCE_VOICE_DEFAULT)
     try:
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         cfg_path.write_text(slug + "\n")
@@ -5314,9 +5404,9 @@ _EXEC_GATE_ENV = "BONSAI_EXEC_GATE"
 
 
 def _exec_gate_closure() -> list:
-    """Absolute paths of every loaded module that came out of the garden, plus
-    the one the daemon loads later by hand. Deduplicated — server.py is in
-    sys.modules twice, as __main__ and __mp_main__."""
+    """Absolute paths of every loaded module that came out of the garden.
+    Deduplicated — server.py is in sys.modules twice, as __main__ and __mp_main__.
+    The memory bridge is not among them: _memory_gate judges the memory repo."""
     roots = {Path(__file__).resolve().parent, SERVER_ROOT}
     # The interpreter's own tree is not the garden's code, even when it sits
     # inside the garden: the prod venv is tools/bonsai-mcp/.venv, under REPO_ROOT,
@@ -5337,8 +5427,6 @@ def _exec_gate_closure() -> list:
             continue
         if any(p.is_relative_to(r) for r in roots):
             found.add(p)
-    if _RM_BRIDGE_PATH.exists():
-        found.add(_RM_BRIDGE_PATH.resolve())
     return sorted(found)
 
 
@@ -5454,6 +5542,43 @@ def _exec_gate_refusal(failures: list, total: int, today: str) -> str:
     return ". ".join(parts) + f". Or start anyway for one day with {_EXEC_GATE_ENV}=off:{today}."
 
 
+def _memory_gate() -> None:
+    """Judge the memory repo's code and load the bridge from the judged bytes, now, at the start. The memory repo is
+    outside this tree, so it is held to the same rule by its own sealed CODE-MANIFEST.json: each file's seal, with the
+    served garden's keys, at the position that map gives. A failure turns the bridge off and never stops the daemon;
+    no override loads an unjudged bridge."""
+    global _RM_JUDGED
+    if not _RM_BRIDGE_PATH.is_file():
+        _bridge_off("FileNotFoundError", f"no memory bridge at {_RM_BRIDGE_PATH}")
+        return
+    try:
+        files = _memory_code()
+        judged = _digests(files)
+        source = _RM_BRIDGE_PATH.read_bytes()
+        core = (
+            _wired_core(REPO_ROOT) if _is_pot() else _integrity_line.core_beside(REPO_ROOT)
+        ) or _signer_mod.sibling_core(SERVER_ROOT)
+        if core is None:
+            failures = [("<verifier>", "no core to check the memory repo against")]
+        else:
+            failures = _signer_mod.core_gate(files, _RM_BRIDGE_PATH.parent.parent, REPO_ROOT, core)
+        # what was judged is what is held: the bytes did not move while the verifier read them
+        if not failures and (
+            _digests(_memory_code()) != judged
+            or hashlib.sha256(source).hexdigest() != judged[str(_RM_BRIDGE_PATH)]
+        ):
+            failures = [("<verifier>", "the code changed while it was being judged")]
+    except Exception as exc:
+        failures = [("<verifier>", f"cannot-verify: {type(exc).__name__}")]
+    if failures:
+        for mod, reason in failures:
+            print(f"[bonsai_mcp] memory-gate: {mod} — {reason}", file=sys.stderr)
+        _bridge_off("SealsDidNotHold", f"the memory repo's code at {_RM_BRIDGE_PATH.parent} did not pass the gate")
+        return
+    _RM_JUDGED = judged
+    _load_bridge(source)
+
+
 def _exec_gate() -> None:
     """Refuse to serve unless every module the daemon loaded matches its seal.
     Never returns on refusal. The override still runs the check and still says
@@ -5465,6 +5590,7 @@ def _exec_gate() -> None:
     if note:
         print(f"[bonsai_mcp] exec-gate: {note}", file=sys.stderr)
     if not failures:
+        _memory_gate()
         return
     for mod, reason in failures:
         print(
@@ -5485,6 +5611,7 @@ def _exec_gate() -> None:
         f"[bonsai_mcp] exec-gate: serving with unverified modules — override expires at the end of {today} UTC.",
         file=sys.stderr,
     )
+    _memory_gate()
 
 
 # ---------------------------------------------------------------------------

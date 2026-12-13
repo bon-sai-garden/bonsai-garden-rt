@@ -4,9 +4,9 @@
   "signer": "baisai",
   "role": "custodian",
   "fingerprint": "03001aee3fa7a4bd5177ce1e87c73ad3",
-  "timestamp": "2026-10-17T09:49:21Z",
+  "timestamp": "2026-12-13T08:39:21Z",
   "algorithm": "ed25519+blake2b512",
   "target": "tools/repo_skip_dirs.py",
-  "file-hash": "c5531a9a287d9a30e5d9a1e32bb442ff55bda1ca97eeee404690e64f3125fd6e4dd1a6360f595998e1a192373970e3175b94a220e2670b0fcac6efa4aa5b9362",
-  "signature": "xPVYBLTBoVlg6yxWY/piT4zSYclOjB3Zm88CABDFV5ngpVAf8Ehrnh4o4Cs2SxvrNC0yV6/+sh9hQbP3o/iFAQ=="
+  "file-hash": "86c54b2a576d06c26394bbfaa002077b2bc32dfec1b1f834a27d43afa282ff4f54c7bc524523402a17cfdfe334bce268bfd74f5e28090ed414b7dc66e5cdedcb",
+  "signature": "0yhiYGo4T6SeTUXc9uGcYQWiow8QbIb3wP/FUCNXbIic2Mkk83kquvQenNCUEc3+f8yC3DKgsi0EVq1FxsoEDA=="
 }

@@ -5,7 +5,7 @@
 // type: script
 // tended-by: baisai
 // created: 2026-10-19
-// updated: 2026-11-09
+// updated: 2026-12-10
 // ---
 //
 //   node <rt>/tools/rt/host-service.mjs install     --pot <dir> [--name <mcp name>] [--port <n>] [--launcher pm2|launchd] [--wait <s>]
@@ -373,6 +373,28 @@ async function choosePort(ctx, facts, rec, others) {
 
 // ── the service's definition ─────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * BONSAI_MEMORY_REPO for the service: this shell's value when it names one (empty takes it out), else the one the
+ * service's own definition already holds, put there by an earlier install or by hand: the chosen launcher's first, then
+ * the other's, so a move between PM2 and launchd carries it too. A later install never drops it.
+ */
+function memoryRepo(ctx, facts, name, launcher) {
+  const said = process.env.BONSAI_MEMORY_REPO;
+  if (said !== undefined) return said && path.resolve(said.replace(/^~(?=\/|$)/, ctx.home));
+  const fromPm2 = () => {
+    const eco = readJson(path.join(serviceDir(ctx.home, facts.garden), 'pm2-ecosystem.json'));
+    return eco?.apps?.[0]?.env?.BONSAI_MEMORY_REPO || '';
+  };
+  const fromLaunchd = () => {
+    const file = plistFile(ctx, `${LABEL_PREFIX}${name}`);
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    const held = /<key>BONSAI_MEMORY_REPO<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1] || '';
+    const plain = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+    return held.replace(/&(amp|lt|gt|quot|apos);/g, (_, e) => plain[e]);
+  };
+  return launcher === 'pm2' ? fromPm2() || fromLaunchd() : fromLaunchd() || fromPm2();
+}
+
 function definition(ctx, facts, name, port, launcher) {
   const dirs = [path.dirname(ctx.bins.uv), path.dirname(ctx.bins.node)];
   if (path.isAbsolute(ctx.bins.git)) dirs.push(path.dirname(ctx.bins.git));
@@ -389,6 +411,8 @@ function definition(ctx, facts, name, port, launcher) {
     PYTHONPYCACHEPREFIX: path.join(ctx.home, '.bonsai-garden', 'pycache', tag),
   };
   for (const k of ['UV_CACHE_DIR', 'UV_PYTHON_INSTALL_DIR']) if (process.env[k]) env[k] = process.env[k]; // uv's own dirs, when the host moved them
+  const memory = memoryRepo(ctx, facts, name, launcher);
+  if (memory) env.BONSAI_MEMORY_REPO = memory;
   const args = ['run', '--frozen', '--project', path.dirname(facts.server), 'python', facts.server];
   args.push('--garden', facts.pot, '--transport', 'http', '--port', String(port));
   const def = { launcher, name, port, url: `http://127.0.0.1:${port}/`, cmd: ctx.bins.uv, args, env, cwd: facts.pot };

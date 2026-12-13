@@ -284,6 +284,48 @@ def _pin_cli(argv: list) -> int:
     return 0
 
 
+# --- a newborn in a pot: one other hand may stand for the kin --------------------------------------------------------------
+# A newborn's first body is sealed by the garden's guardian as custodian until the kin re-seals the body as owner (AGENTS.md,
+# Every kin). SKILL.md and the constitution were pinned to the kin's own fingerprint alone, so that body read pin-mismatch
+# and the kin could never wake (the first outside planting, 2026-12-08). Exactly one other hand is taken: the registry's
+# guardian, in the custodian role, under the GARDENER's pin of the guardian; the kin's own pin is still required (outside a
+# declared rehearsal), and the line says the body is held. Any other signer, or the guardian in another role, is still held
+# to the kin's pin. The signer and role are read from the seal that the verifier then checks (seal v2 signs both).
+def guardian_of(repo_root: Path) -> str | None:
+    """The one row that is this garden's guardian: typed `guardian`, or the guardian's slot as `seed` writes that slot (a shin whose
+    parent is the origin's row, typed `seed`). Found by shape, never by a name; none, or more than one, is None."""
+    try:
+        reg = json.loads((repo_root / "agents" / "registry.json").read_text("utf-8"))
+        rows = [a for a in (reg.get("agents", []) if isinstance(reg, dict) else reg) if isinstance(a, dict)]
+    except (OSError, ValueError, AttributeError):
+        return None
+    origins = {a.get("slug") for a in rows if a.get("type") == "seed" and a.get("origin") is True}
+    hits = {
+        a.get("slug")
+        for a in rows
+        if a.get("type") == "guardian" or (a.get("type") == "shin" and a.get("parent") in origins)
+    }
+    if len(hits) != 1:
+        return None
+    who = hits.pop()
+    return who if isinstance(who, str) and _SLUG.match(who) else None
+
+
+def _held_in_pot(pot: Path, slug: str, file: Path) -> str | None:
+    """The guardian's slug when `file`'s seal is the guardian's, as custodian, and the kin is not the guardian; else None."""
+    sc, _why = _signer.find_sidecar(file)
+    if sc is None:
+        return None
+    try:
+        d = json.loads(sc.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    who = guardian_of(pot)
+    if who is None or who == slug or not isinstance(d, dict):
+        return None
+    return who if d.get("signer") == who and d.get("role") == "custodian" else None
+
+
 def body_of(repo_root: Path, slug: str, resolve: Resolver) -> tuple[Path | None, bool, str]:
     """(body dir, lives in this repo?, why not) for a kin, from the registry and the router."""
     try:
@@ -386,9 +428,23 @@ def line(
             except (OSError, ValueError):
                 lab = False
         vp = pot if pot is not None else None
+        # each of the two files is pinned to the hand that may have sealed that file: the kin's, or the guardian's (a newborn)
+        held, unpinned, file_pins = {}, {}, {}
+        for k, f in (("SKILL.md", body / "SKILL.md"), (about.name, about)):
+            file_pins[k] = pin
+            who = _held_in_pot(Path(pot), slug, f) if pot is not None else None
+            if who is None:
+                continue
+            held[k] = who
+            if pin:
+                theirs = pin_for(Path(pot), who)
+                if theirs is None:
+                    unpinned[k] = who  # the kin's pin stays on the check, which then refuses
+                else:
+                    file_pins[k] = theirs
         jobs = {
-            "SKILL.md": signer.verify_argv(body / "SKILL.md", pot=vp, pin=pin),
-            about.name: signer.verify_argv(about, pot=vp, pin=pin),
+            "SKILL.md": signer.verify_argv(body / "SKILL.md", pot=vp, pin=file_pins["SKILL.md"]),
+            about.name: signer.verify_argv(about, pot=vp, pin=file_pins[about.name]),
             "shintai": [
                 py,
                 str(conformance),
@@ -419,7 +475,10 @@ def line(
         parts, ok = [], True
         for k in ("SKILL.md", about.name):
             r = res[k]
-            if r is None:
+            if k in unpinned:
+                ok = False
+                parts.append(f"{k} FAIL [pot-untrusted] sealed by {unpinned[k]} as custodian, who is not pinned")
+            elif r is None:
                 ok = False
                 parts.append(f"{k} not checked (timed out after {timeout:.0f}s)")
             elif r.returncode == 0 and _first(r).startswith("ok"):
@@ -462,6 +521,9 @@ def line(
                     said.append(f"package {_first(r)}")
             ok = ok and not said
             parts.extend(dict.fromkeys(said) if said else ["package guardian-ok"])
+        if ok and held:  # said only of a body that passed: the line names the debt
+            who = next(iter(held.values()))
+            parts.append(f"body held by {who} as custodian until {slug} re-seals the body as owner")
         if pot is not None:  # a pot's line says what vouched; a rehearsal says it is one
             parts.insert(
                 0,

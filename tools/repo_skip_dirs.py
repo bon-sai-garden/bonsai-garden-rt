@@ -17,7 +17,7 @@ excluded because it is never canonical workshop content. `.claude` and
 full duplicate git worktree checkout of this same repo — a live,
 recurring feature of this workshop's multi-session workflow (concurrent
 sessions each get their own locked checkout) — and `tmp/` holds scratch
-staging copies (e.g. tmp/w-shintai-stage-*). Neither represents a
+staging copies (e.g. tmp/<slug>-shintai-stage-*). Neither represents a
 distinct thing that needs fixing; both are copies of content already
 counted/found at its real, canonical path elsewhere in the tree. Without
 this exclusion, a repo-wide sweep silently double-counts (the reference
