@@ -104,8 +104,24 @@ def _first(r: subprocess.CompletedProcess) -> str:
     )
 
 
+# A process manager that is itself node (PM2) hands what it launches its own IPC channel's variables. A node child that
+# inherits them reads that descriptor as a channel and can exit non-zero after printing its verdict.
+NODE_CHANNEL = ("NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE", "NODE_UNIQUE_ID")
+
+
 def _run(argv: list[str], timeout: float, env: dict | None = None) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in (os.environ if env is None else env).items() if k not in NODE_CHANNEL}
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def _why(r: subprocess.CompletedProcess) -> str:
+    """The first line of a failed check; a passing word with a failing exit also says the exit and the error."""
+    said = _first(r)
+    if r.returncode == 0 or not said.split(" ")[0].endswith("ok"):
+        return said
+    errors = [" ".join(x.split()) for x in (r.stderr or "").splitlines() if x.strip()]
+    error = next((x for x in errors if "Error" in x), errors[0] if errors else "")
+    return f"{said} (the check exited {r.returncode}{': ' + error if error else ''})"
 
 
 # --- a newborn: held by a guardian whose key is in another repository ---------------------------------------------------------
@@ -323,6 +339,11 @@ def _held_in_pot(pot: Path, slug: str, file: Path) -> str | None:
     who = guardian_of(pot)
     if who is None or who == slug or not isinstance(d, dict):
         return None
+    # a seal still verifies on a moved file (F-12), so the signed target must be this very file: another kin's guardian-sealed
+    # body, copied here, is not this kin's
+    here = Path(os.path.relpath(os.path.realpath(file), os.path.realpath(pot))).as_posix()
+    if d.get("target") != here:
+        return None
     return who if d.get("signer") == who and d.get("role") == "custodian" else None
 
 
@@ -487,7 +508,7 @@ def line(
                 parts.append(f"{k} pot-ok")
             else:
                 ok = False
-                f = _first(r)
+                f = _why(r)
                 bare = " ".join(f.replace(str(body / k), "").replace(str(about), "").split())
                 parts.append(f"{k} {bare or f}")
         r = res["shintai"]

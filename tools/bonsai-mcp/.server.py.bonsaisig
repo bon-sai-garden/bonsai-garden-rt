@@ -4,9 +4,9 @@
   "signer": "baisai",
   "role": "owner",
   "fingerprint": "03001aee3fa7a4bd5177ce1e87c73ad3",
-  "timestamp": "2026-12-13T08:39:20Z",
+  "timestamp": "2026-12-15T08:57:46Z",
   "algorithm": "ed25519+blake2b512",
   "target": "tools/bonsai-mcp/server.py",
-  "file-hash": "2b20c65a467ae709b502f4f362f6cdc9ba749f43a7e562bf5e17d45397246f4206890dfc9d5d4fc7f3037438ce4fe7712af84e9e3eff3ae35b9f41f455ed85ae",
-  "signature": "/sfLvWaOFC7fHMtJMJ1Zh3lvCN0esynm1fE7IqKJgUX6OSgK33K+5RVDQPatU2d7BJ4IuKcEDrBqAa3kN83VCA=="
+  "file-hash": "9e01633079949e895ee618364ddb1c17834c0f360d45fe160ecacd9ed0e22fcb0818dffb5960a0c78a1ca3c1f7ef3e9aae2969b5c2897038ddbaa55d7e5dcebe",
+  "signature": "+2lx5tWiBwC17FMa+d3BkwvH5NkmrBE9HLH8KEJ+/yWj5CmRqi/Rpwilzda4qhhwEqT18A7qdhWt5sIQQFJXBg=="
 }

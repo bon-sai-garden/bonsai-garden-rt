@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.7-rc
+
+A release candidate, still tested before 1.0.
+
+**A newborn's seal must be made for the file it sits on.** A seal records the file it was made for. The integrity line now takes a guardian's custodian seal on a newborn's body only when that recorded file is this very file, so another kin's guardian-sealed body, copied into this kin's place, no longer passes as this kin's. This holds in a pot whose keys the gardener has pinned; a declared rehearsal pot, which pins nothing, is unchanged.
+
+**Fixes a cause of the probe stopping under PM2.** A process manager that is itself a Node program hands what it launches the variables of its own message channel. The verifiers the server starts are Node programs too and can read those variables. The server and the integrity check now keep them from every child. When a check prints a passing word and still exits with an error, the line now says the exit code and the error. This was reproduced on one host and not confirmed on the one where the probe first stopped: if it still stops there, the line now says why.
+
 ## 0.9.6-rc
 
 A release candidate, still tested before 1.0.

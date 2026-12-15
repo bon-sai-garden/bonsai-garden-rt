@@ -861,6 +861,8 @@ except ImportError:
 # constitution by sign.py, the body by core's shintai gate. One definition, shared with the CLI
 # (tools/bonsai-mcp/integrity_line.py); imported at startup for the same reason as above.
 import integrity_line as _integrity_line  # noqa: E402  after the sys.path setup above, like the imports beside it
+for _name in _integrity_line.NODE_CHANNEL:  # a process manager's IPC channel is not for this server's node children
+    os.environ.pop(_name, None)
 import signer as _signer_mod  # noqa: E402  the same
 
 # ---------------------------------------------------------------------------
