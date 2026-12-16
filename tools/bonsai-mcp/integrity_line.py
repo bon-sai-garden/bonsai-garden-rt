@@ -259,10 +259,71 @@ def write_pin(pot: Path, slug: str, fp: str) -> Path:
         doc = json.loads(f.read_text("utf-8"))
     except (OSError, ValueError):
         doc = {}
-    doc = {"garden": gid, "pins": {**(doc.get("pins") or {}), slug: fp}}
+    doc = {**{k: v for k, v in doc.items() if k in ("custodian", "guardian")}, "garden": gid, "pins": {**(doc.get("pins") or {}), slug: fp}}
+    g = guardian_of(pot)  # the guardian the registry shows at the first pin is recorded in the gardener's own file, once
+    if g and not doc.get("guardian"):
+        doc["guardian"] = g
     f.write_text(json.dumps(doc, indent=2) + "\n", "utf-8")
     os.chmod(f, 0o600)
     return f
+
+
+def recorded_guardian(pot: Path) -> str | None:
+    """The guardian's slug the gardener's pin file recorded when a pin was written in a garden that had one, else None."""
+    gid = _garden_id(pot)
+    if not gid:
+        return None
+    try:
+        who = json.loads(pins_file(gid).read_text("utf-8")).get("guardian")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return who if isinstance(who, str) and _SLUG.match(who) else None
+
+
+def named_custodian(pot: Path) -> str | None:
+    """The hand the GARDENER named, in their own pin file, to seal a newborn's first body in a garden that has no guardian; None
+    when none is named, or when the named slug has no pin. Never read from the pot."""
+    gid = _garden_id(pot)
+    if not gid:
+        return None
+    try:
+        doc = json.loads(pins_file(gid).read_text("utf-8"))
+        who = doc.get("custodian")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return who if isinstance(who, str) and _SLUG.match(who) and pin_for(pot, who) else None
+
+
+def write_custodian(pot: Path, slug: str) -> Path:
+    """Name `slug` as the custodian of a garden with no guardian. A slug with no pin is refused: no pin, no trust."""
+    if not _SLUG.match(slug) or pin_for(pot, slug) is None:
+        raise ValueError(f"{slug!r} has no pin in this garden; pin that hand first")
+    if recorded_guardian(pot):
+        raise ValueError("the gardener's pin file records a guardian for this garden")
+    f = pins_file(_garden_id(pot) or "")
+    doc = json.loads(f.read_text("utf-8"))
+    doc["custodian"] = slug
+    f.write_text(json.dumps(doc, indent=2) + "\n", "utf-8")
+    os.chmod(f, 0o600)
+    return f
+
+
+def _custodian_cli(argv: list) -> int:
+    """integrity_line.py custodian <pot> <slug>: the gardener names who seals a newborn's first body where no guardian exists.
+    Refused when the garden has a guardian: the guardian stays the custodian, and the pin file cannot widen the role."""
+    if len(argv) != 2:
+        print("usage: integrity_line.py custodian <pot dir> <slug>")
+        return 2
+    pot, slug = Path(argv[0]).resolve(), argv[1]
+    if _guardian_shaped(pot):
+        print("this garden has a guardian; the guardian is the custodian. Nothing written.")
+        return 1
+    try:
+        print(f"custodian {slug} in {write_custodian(pot, slug)}")
+    except (ValueError, OSError) as e:
+        print(f"{e}. Nothing written.")
+        return 1
+    return 0
 
 
 def _pin_cli(argv: list) -> int:
@@ -327,6 +388,18 @@ def guardian_of(repo_root: Path) -> str | None:
     return who if isinstance(who, str) and _SLUG.match(who) else None
 
 
+def _guardian_shaped(repo_root: Path) -> bool:
+    """True when the registry shows any row shaped like a guardian, or cannot be read: a garden is guardian-less only when
+    the registry plainly shows none."""
+    try:
+        reg = json.loads((repo_root / "agents" / "registry.json").read_text("utf-8"))
+        rows = [a for a in (reg.get("agents", []) if isinstance(reg, dict) else reg) if isinstance(a, dict)]
+    except (OSError, ValueError, AttributeError):
+        return True
+    origins = {a.get("slug") for a in rows if a.get("type") == "seed" and a.get("origin") is True}
+    return any(a.get("type") == "guardian" or (a.get("type") == "shin" and a.get("parent") in origins) for a in rows)
+
+
 def _held_in_pot(pot: Path, slug: str, file: Path) -> str | None:
     """The guardian's slug when `file`'s seal is the guardian's, as custodian, and the kin is not the guardian; else None."""
     sc, _why = _signer.find_sidecar(file)
@@ -336,7 +409,13 @@ def _held_in_pot(pot: Path, slug: str, file: Path) -> str | None:
         d = json.loads(sc.read_text("utf-8"))
     except (OSError, ValueError):
         return None
-    who = guardian_of(pot)
+    # the garden's guardian; with none, the single hand the gardener named in their own pin file, and only then
+    seen, rec = guardian_of(pot), recorded_guardian(pot)
+    if rec:  # a guardian was recorded when this garden was pinned: the registry must still show that hand, or nothing is held
+        who = seen if seen == rec else None
+    else:
+        # the hand the gardener named (a command that refuses wherever a guardian shows) outranks what the pot's registry says
+        who = named_custodian(pot) or seen
     if who is None or who == slug or not isinstance(d, dict):
         return None
     # a seal still verifies on a moved file (F-12), so the signed target must be this very file: another kin's guardian-sealed
@@ -591,6 +670,8 @@ if __name__ == "__main__":
         sys.exit(0)
     if sys.argv[1:2] == ["pin"]:
         sys.exit(_pin_cli(sys.argv[2:]))
+    if sys.argv[1:2] == ["custodian"]:
+        sys.exit(_custodian_cli(sys.argv[2:]))
     root = _garden_root()
     slugs = sys.argv[1:]
     if not slugs:

@@ -1,7 +1,7 @@
 {
   "format": "bonsai-garden-rt-manifest/2",
   "name": "bonsai-garden-rt",
-  "version": "0.9.7-rc",
+  "version": "0.9.8-rc",
   "files": [
     {
       "path": ".LICENSE-CC-BY-SA-4.0.bonsaisig",
@@ -23,8 +23,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "1a29dd9f8f44296ec9d2aa9a8cac93c11f04d8db9e5bcfe0950c621c57ae4074",
-      "bytes": 2857,
+      "sha256": "6f5f433732330652f7c1ba0c66993fe5d9432ebc8b44c875b0727dd299affaae",
+      "bytes": 4343,
       "mode": "100644"
     },
     {
@@ -47,7 +47,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "8d7d1e8789144923c49c7d4b21f42efa510f2c0d4c23ee13644ad65692bf5c62",
+      "sha256": "f403ccb0a45b81d8bb5c21040e6278d30c5da868eb3ff8e8a242dd3d30ab1eec",
       "bytes": 7108,
       "mode": "100644"
     },
@@ -71,7 +71,7 @@
     },
     {
       "path": "tools/bonsai-mcp/.integrity_line.py.bonsaisig",
-      "sha256": "126686ed3b174c70f721e8a3862f998ee34d9d02859183f532a13a9c99391363",
+      "sha256": "a2f1b653201bd350d16b60b638f1bd73af483c08460931079f4031e88ece5edd",
       "bytes": 542,
       "mode": "100644"
     },
@@ -125,8 +125,8 @@
     },
     {
       "path": "tools/bonsai-mcp/integrity_line.py",
-      "sha256": "dcf23d4cc4626ed3f9c48e90dc1983befb776942ce518591c7f5f773824df93c",
-      "bytes": 30884,
+      "sha256": "8342ae7fba415e8fbf951a2439097b3c689b371da2cb9619440a4ef24510982a",
+      "bytes": 34888,
       "mode": "100644"
     },
     {

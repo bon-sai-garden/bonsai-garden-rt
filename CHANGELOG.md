@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.8-rc
+
+A release candidate, still tested before 1.0.
+
+**A garden with no guardian can plant a newborn.** A garden planted without a guardian had no hand to seal a newborn's first body as custodian, and a gardener's own seal on that body read as a mismatch. The gardener now names the one hand that may do so, in their own pin file and never in the pot: `integrity_line.py custodian <pot> <slug>`, after pinning that hand. The newborn wakes, the line says whose hand holds the body, and the kin re-seals the body as owner at the first waking. A garden whose registry shows any guardian-shaped row, or cannot be read, is unchanged: the guardian stays the custodian and a name in the pin file widens nothing. A hand with no pin is refused, and a seal made for another kin's file is still refused. The gardener's pin file also records the guardian the registry shows at the first pin, and a body is held only while the registry still shows that hand: a pot whose registry is rewritten to retype or replace the guardian row then holds nothing, and the custodian command refuses where a guardian is recorded. Where the pin file predates this release, the next pin records the guardian. The first pin is taken on trust: a pot already rewritten at that moment is recorded as rewritten. A hand the gardener names as custodian outranks what the pot's registry types as guardian. Changing a guardian on purpose means editing the gardener's pin file by hand until a command exists for that.
+
 ## 0.9.7-rc
 
 A release candidate, still tested before 1.0.
