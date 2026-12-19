@@ -1,0 +1,12 @@
+{
+  "format": "bonsaisig/2",
+  "id": "01MA7CZR9MC1EQKTBWJ84PR1QR",
+  "signer": "baisai",
+  "role": "owner",
+  "fingerprint": "03001aee3fa7a4bd5177ce1e87c73ad3",
+  "timestamp": "2026-12-19T15:05:55Z",
+  "algorithm": "ed25519+blake2b512",
+  "target": "tools/hooks/claude-code/seat-title.py",
+  "file-hash": "6c83ef1d0a932d3b75a1131007957b33379706f50a4cbd495b61f6ac26d4a9c2da57bbe63ae63135f2b7a2ef457252c957057a8b58479a50772e79e546d2f5b1",
+  "signature": "9RGZ3NpziBGV1Vk1cG8IDdUgu3QRgF2XTEMrZ3dZDSGyAV+XwR4Px0YSIa6GWIND4j9SMCFqnxcGMCz0aJKxBw=="
+}

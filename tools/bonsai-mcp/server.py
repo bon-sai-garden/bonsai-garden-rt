@@ -694,6 +694,14 @@ def _wired_core(pot: Path) -> Path | None:
     return Path(p) if r.returncode == 0 and p else None
 
 
+def _seat_title(slug: str, now: "_dt.datetime | None" = None) -> str:
+    """The seat's title, composed here so the kin sets a given string and composes nothing (the gardener, 2026-12-19:
+    the seat title is binding, not best effort; core routines.md, Routine 1 C). Form: `[<SLUG IN CAPITALS>] dd.mm.yy - hh:mm`,
+    local time of the host clock, as in `[ORMA] 15.10.26 - 23:23`. The slug is the one the session is started for."""
+    when = now if now is not None else _dt.datetime.now().astimezone()
+    return f"[{slug.upper()}] {when.strftime('%d.%m.%y - %H:%M')}"
+
+
 def _env_block(slug: str, ctx: Context | None) -> str:
     """One environment block every seat renders the same way (the gardener, 2026-09-23:
     *"I would also want env to be displayed… We were running old versions for long
@@ -790,6 +798,7 @@ def _env_block(slug: str, ctx: Context | None) -> str:
     )
 
     at = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    title = safe(lambda: _seat_title(slug)) if slug else "no agent slug given"
     return "\n".join(
         [
             f"host: {host}",
@@ -800,6 +809,7 @@ def _env_block(slug: str, ctx: Context | None) -> str:
             f"integrity: {integrity}",
             f"location: {location}",
             f"at: {at}",
+            f"title: {title}",
         ]
     )
 
@@ -4454,6 +4464,20 @@ def _agent_root(slug: str) -> Path | None:
 _GARDEN_OWNER = None
 
 
+def _roster() -> "dict | None":
+    """The garden's roster (agents/registry.json), found as garden.json is (_garden_file): the served tree's own copy is
+    not its master when the garden keeps a split registry. None when it cannot be resolved or read; every caller then
+    fails as it already did for an unreadable roster, never by reading the served tree's copy."""
+    p, _repo, _why = _garden_file("agents/registry.json")
+    if p is None:
+        return None
+    try:
+        reg = json.loads(p.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return reg if isinstance(reg, dict) else None
+
+
 def _garden_owner() -> str:
     """The served garden's own gardener, from the served garden's own files, or "" (never a slug from another
     garden). garden.json `gardener` (a pot); else the first registry entry of a human type (_human_types()) who is their
@@ -4465,14 +4489,15 @@ def _garden_owner() -> str:
         return _GARDEN_OWNER
     owner = ""
     with contextlib.suppress(OSError, ValueError, AttributeError):  # no readable garden.json names no gardener
-        g = json.loads((REPO_ROOT / "garden.json").read_text("utf-8"))
+        gp, _grepo, _gwhy = _garden_file("garden.json")
+        g = json.loads(gp.read_text("utf-8")) if gp is not None else {}
         if isinstance(g.get("gardener"), str):
             owner = g["gardener"].strip()
     if not owner:
         with contextlib.suppress(
             OSError, ValueError, AttributeError, TypeError
         ):  # an unreadable registry names no gardener
-            reg = json.loads((REPO_ROOT / "agents" / "registry.json").read_text("utf-8"))
+            reg = _roster() or {}
             for a in reg.get("agents", []):
                 # a person who is their OWN key holder: a family member whose key a gardener holds is not this garden's gardener
                 if (
@@ -4514,8 +4539,8 @@ def _principal_known(principal: str) -> bool:
     if p == _garden_owner():
         return True
     try:
-        reg = json.loads((REPO_ROOT / "agents" / "registry.json").read_text("utf-8"))
-        return any((a.get("principal") or "") == p for a in reg.get("agents", []))
+        reg = _roster()
+        return reg is not None and any((a.get("principal") or "") == p for a in reg.get("agents", []))
     except Exception:
         return False
 
@@ -4533,7 +4558,7 @@ def _principal_for(slug: str) -> tuple[str, bool]:
 def _principal_guarded(principal: str) -> bool:
     """True if any registry entry for this principal is a guardian (minor) case."""
     with contextlib.suppress(OSError, ValueError, AttributeError):  # an unreadable registry proves no guardian case
-        reg = json.loads((REPO_ROOT / "agents" / "registry.json").read_text("utf-8"))
+        reg = _roster() or {}
         for a in reg.get("agents", []):
             if a.get("principal") == principal and a.get("key_holder") and a.get("key_holder") != principal:
                 return True
@@ -5652,6 +5677,35 @@ def _exec_gate_refusal(failures: list, total: int, today: str) -> str:
     return ". ".join(parts) + f". Or start anyway for one day with {_EXEC_GATE_ENV}=off:{today}."
 
 
+def _keys_garden(signer: str) -> "tuple[Path | None, str]":
+    """(the root whose agents/<signer>/identity/ holds the signer's public key, "") for checking a seal with the served
+    garden's own keys; (None, why) when it cannot be named, and the caller refuses. A hub keeps the roster and the keys in
+    another repo (the registry routes agents/ there), so the served root has none and every seal answers unknown-signer.
+    The home is asked of the registry, as garden.json is (_garden_file). A registry that exists and did not load, or a
+    route that fails, never falls back to the served root: that root may hold an old copy of a kin's keys, and a stale or
+    rotated key would then judge a seal (the security read of 19 Dec). Only a garden that keeps no registry of moves
+    (a planted garden) is served from the tree served. The root must hold the signer's identity, so a layout surprise
+    refuses rather than judges against nothing. This is the garden's own key list: nobody outside has checked it."""
+    if not isinstance(signer, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", signer):
+        return None, "the garden's keys cannot be resolved: the seal names no usable signer"
+    p, _repo, why = _garden_file("agents/registry.json")
+    if p is None:
+        return None, f"the garden's keys cannot be resolved: {why or 'no route to agents/'}"
+    root = Path(p).resolve().parent.parent
+    if not (root / "agents" / signer / "identity").is_dir():
+        return None, f"the garden's keys cannot be resolved: {root} holds no agents/{signer}/identity"
+    return root, ""
+
+
+def _seal_signer(path: Path) -> str:
+    """The signer a file's detached seal names, "" when unreadable (the caller refuses)."""
+    try:
+        sig = json.loads((path.parent / f".{path.name}.bonsaisig").read_text("utf-8")).get("signer")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return sig if isinstance(sig, str) else ""
+
+
 def _memory_gate() -> None:
     """Judge the memory repo's code and load the bridge from the judged bytes, now, at the start. The memory repo is
     outside this tree, so it is held to the same rule by its own sealed CODE-MANIFEST.json: each file's seal, with the
@@ -5671,7 +5725,11 @@ def _memory_gate() -> None:
         if core is None:
             failures = [("<verifier>", "no core to check the memory repo against")]
         else:
-            failures = _signer_mod.core_gate(files, _RM_BRIDGE_PATH.parent.parent, REPO_ROOT, core)
+            mem_root = _RM_BRIDGE_PATH.parent.parent
+            keys, why = _keys_garden(_seal_signer(mem_root / "CODE-MANIFEST.json"))
+            failures = (
+                [("<verifier>", why)] if keys is None else _signer_mod.core_gate(files, mem_root, keys, core)
+            )
         # what was judged is what is held: the bytes did not move while the verifier read them
         if not failures and (
             _digests(_memory_code()) != judged

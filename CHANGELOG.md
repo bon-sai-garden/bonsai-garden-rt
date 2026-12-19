@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.10-rc
+
+A release candidate, still tested before 1.0.
+
+**A session is told the title to set, and a hook can say when the title is wrong.** For a kin, `session_start` now ends the environment block with a `title:` line, `[SLUG] dd.mm.yy - hh:mm` in the host's local time, so a seat sets the string given and composes nothing. A new hook for the harness's `UserPromptSubmit` (`tools/hooks/claude-code/seat-title.py`) adds one line of context when a seat's title is not in that form. The hook stays silent for a terminal seat, a seat that no kin holds, a sub-invocation, a scheduled task, a title the person set, a record in a form unknown to the hook, and on any error; the hook never writes and never blocks. The hook reads the desktop app's own record of the session, a private format, so the hook can fall silent after an app update. The install does not wire the hook: the entry in the harness's settings is the person's to add.
+
+**The memory bridge checks the memory repo's seals with the garden's keys, wherever the garden keeps them.** A garden whose roster and keys live in another repository than the one served answered `unknown-signer` for every module of the memory repo, though the seals held, so recall stayed off. The key home is now asked of the registry, and a path that does not resolve refuses: the keys are never read from the served root when a registry exists. The signer's identity must be there too. The check is against the garden's own key list (garden-ok grade); nobody outside has checked it. The garden's owner and principal are read through the same route.
+
 ## 0.9.9-rc
 
 A release candidate, still tested before 1.0.

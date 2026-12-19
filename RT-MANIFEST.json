@@ -1,7 +1,7 @@
 {
   "format": "bonsai-garden-rt-manifest/2",
   "name": "bonsai-garden-rt",
-  "version": "0.9.9-rc",
+  "version": "0.9.10-rc",
   "files": [
     {
       "path": ".LICENSE-CC-BY-SA-4.0.bonsaisig",
@@ -23,8 +23,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "31abfb6fdaa88ae383908245cd6cee72383397f0738261b30eb679c810e65d56",
-      "bytes": 4969,
+      "sha256": "dfc07d6b153d871e39553600524fdc39cc1699c2fea3b358ab7ea2a40b2932ab",
+      "bytes": 6561,
       "mode": "100644"
     },
     {
@@ -47,8 +47,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "41519249bc65cdef2a8c92705b27bc00dc5fdfd374a2e61ca8bec973afd97f5d",
-      "bytes": 7108,
+      "sha256": "d43d7e47adbbb8272acc201a330afec25c3df00b1ac306ccccb0ab12c98d89a6",
+      "bytes": 7112,
       "mode": "100644"
     },
     {
@@ -95,7 +95,7 @@
     },
     {
       "path": "tools/bonsai-mcp/.server.py.bonsaisig",
-      "sha256": "0e7eaab8cd20fe4d95066c8f912997f0ad5281676ae173d606f7eec6b7408d7c",
+      "sha256": "387accb0e1290e0fae347932f187d67cafe29590863c9eda8f891506547b2f04",
       "bytes": 534,
       "mode": "100644"
     },
@@ -155,8 +155,8 @@
     },
     {
       "path": "tools/bonsai-mcp/server.py",
-      "sha256": "50b046e2f435e3fcf631d319249acf261cf49fe191966970c70fdd270cd569c0",
-      "bytes": 269808,
+      "sha256": "fee811b5aeda3648ef0e379ffd8b7b21033beb5c1347ad016fdf24bab7298edf",
+      "bytes": 273157,
       "mode": "100644"
     },
     {
@@ -184,9 +184,21 @@
       "mode": "100644"
     },
     {
+      "path": "tools/hooks/claude-code/.seat-title.py.bonsaisig",
+      "sha256": "0265b47ba689fe02da9a81cf6b5be98e5203d758fd98e5ed02521a48d1b6cd17",
+      "bytes": 545,
+      "mode": "100644"
+    },
+    {
       "path": "tools/hooks/claude-code/bind-kin.py",
       "sha256": "eb845cde0f495e9ed835764ab2e09fef03ad18ee6e807787e1b114017ea0813c",
       "bytes": 3228,
+      "mode": "100644"
+    },
+    {
+      "path": "tools/hooks/claude-code/seat-title.py",
+      "sha256": "b8023329a9e73d7d46fc03a424ec8926493c20c7bab0d6eff8ef700b511ed8f4",
+      "bytes": 6089,
       "mode": "100644"
     },
     {
