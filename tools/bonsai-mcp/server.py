@@ -5,7 +5,7 @@
 # type: script
 # tended-by: baisai
 # created: 2026-09-13
-# updated: 2026-12-07
+# updated: 2026-12-18
 # copyright: © 2026 Bonsai Garden · bon-sai.garden
 # ---
 """
@@ -217,6 +217,114 @@ _CALLER_BY_SESSION: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 _SESSION_TOKENS: dict = {}  # str → (str, float)
 _SESSION_TOKEN_TTL: float = 28800.0  # 8 hours
 
+# Kin-bound sessions (the security rulings D1 to D5, 18 Dec 2026; kin_binding.py). Set only when the daemon serves a unix socket
+# (--transport unix): then a caller is the binding of the connection's own harness, a kernel fact, and nothing a call
+# says. _TOKEN_HARNESS records which harness each session_token was issued to; a token shown over a connection whose
+# harness is another is refused (her S6): a token is at most a cross-check, never the proof.
+_BINDER: "_kb.Binder | None" = None
+_TOKEN_HARNESS: dict = {}  # str → (pid, start) of the harness it was issued to
+_BIND_LOG: list = []  # the last bindings and refusals, said in session_start's meta block; bounded
+
+
+def _bind_note(line: str) -> None:
+    _BIND_LOG.append(f"{_dt.datetime.now().strftime('%H:%M:%S')} {line}")
+    del _BIND_LOG[:-50]
+    print(f"[bonsai_mcp kin-binding] {line}", file=sys.stderr, flush=True)
+
+
+def _peer_of(ctx) -> "_kb.Peer | None":
+    """The peer the unix-socket connection recorded when it was made (server's own protocol), or None."""
+    with contextlib.suppress(AttributeError, TypeError, KeyError):
+        return ctx.request_context.request.scope.get("bonsai.peer")
+    return None
+
+
+def _garden_file(rel: str) -> "tuple[Path | None, str, str]":
+    """(path, repo, "") of a garden file, found as every moved path is: through the split registry when the garden keeps
+    one (garden.json and the roster live in the pot when the hub is served), else in the served tree, which is then the
+    whole garden (a planted garden that has moved nothing keeps no registry). A registry that exists and did not load
+    resolves nothing: (None, "", why), never the served tree's copy (the security read of b9063c2, must 1)."""
+    if _ROUTER is not None:
+        try:
+            res = _ROUTER.resolve(rel)
+        except Exception as e:  # noqa: BLE001  an archived or unroutable path: said, never guessed past
+            return None, "", f"{rel} could not be resolved through the registry ({type(e).__name__}: {str(e)[:120]})"
+        return Path(res.path), res.repo, ""
+    if _SPLIT_REGISTRY.exists():
+        return None, "", f"{rel} cannot be resolved: no split registry is loaded ({_ROUTER_ERROR or 'it did not load'})"
+    return REPO_ROOT / rel, "served", ""
+
+
+def _garden_gardener() -> "tuple[str | None, str]":
+    """(the gardener, "") from the garden's garden.json (_garden_file); (None, why) when it cannot be found or read.
+    Never a default."""
+    p, repo, why = _garden_file("garden.json")
+    if p is None:
+        return None, why
+    try:
+        g = json.loads(p.read_text("utf-8")).get("gardener")
+    except Exception as e:  # noqa: BLE001  a moved-away or unreadable garden.json: said, never guessed past
+        return None, f"{repo}:garden.json could not be read ({type(e).__name__}: {str(e)[:120]})"
+    if not isinstance(g, str) or not g:
+        return None, f"{repo}:garden.json names no gardener"
+    return g, ""
+
+
+def _kin_ok_why(slug: str) -> "tuple[bool, str]":
+    entry = _registry_entry(slug)
+    gardener, gwhy = _garden_gardener() if entry.get("principal") else (None, "")
+    try:
+        ok = _kb.kin_reader(entry, gardener, lookup=lambda s: _registry_entry(s) or None)
+    except Exception:  # noqa: BLE001
+        ok = False
+    if ok:
+        return True, ""
+    why = f"{slug} is not a kin a session can be bound to here"
+    if entry.get("principal") and gardener is None:
+        why += f" (the gardener is not known: {gwhy})"
+        _bind_note(f"kin check for {slug}: {gwhy}")
+    return False, why
+
+
+def _kin_ok(slug: str) -> bool:
+    return _kin_ok_why(slug)[0]
+
+
+def _bound_caller(ctx, session_token: str = "") -> "tuple[str, _kb.Verdict]":
+    """D4: the caller of this request, from the connection's harness and the harness's binding alone."""
+    v = _BINDER.check(_peer_of(ctx))
+    if not v.ok:
+        _bind_note(f"refused: {v.why}")
+        return "unidentified", v
+    tok = (session_token or "").strip()
+    if tok and _TOKEN_HARNESS.get(tok) != v.harness:
+        _bind_note(f"refused: a session_token issued to another harness was shown by harness {v.harness[0]}")
+        return "unidentified", _kb.Verdict(False, "a session_token from another session")
+    slug = _BINDER.bound(v.harness)
+    if slug is None:
+        return "unidentified", _kb.Verdict(False, "this session is not bound to a kin" + (
+            " (rebound)" if _BINDER.is_rebound(v.harness) else ""))
+    return slug, v
+
+
+def _settings_ok(v: "_kb.Verdict") -> "tuple[bool, str]":
+    home = os.path.expanduser("~")
+    levels = _kb.settings_levels(v.cwd, home)
+    code = str(Path(__file__).resolve().parent.parent)  # the daemon's tools/: server, bridge and hooks
+    protected = [str(x) for x in levels if x.exists()] + [code]
+    return _kb.settings_ok(levels, str(_UNIX_SOCKET or ""), protected, home, v.cwd)
+
+
+def _caller_grade(ctx) -> str:
+    """D5: '(harness-bound; sandbox per settings)' or '(asserted)'; on stdio and TCP always '(asserted)'."""
+    if _BINDER is None:
+        return _kb.ASSERTED
+    v = _BINDER.check(_peer_of(ctx))
+    if not v.ok:
+        return _kb.ASSERTED
+    ok, _why = _settings_ok(v)
+    return _BINDER.grade(v, ok)
+
 
 def _effective_caller(ctx: Context | None = None) -> str:
     """Resolve the caller identity for THIS call.
@@ -267,6 +375,8 @@ def _resolve_caller_ex(
     marker in bonsai_write_file/append_file/delete_file/move_file is powered
     by the second element of this tuple.)
     """
+    if _BINDER is not None:  # D4: on the unix socket nothing a call says is weighed, as_caller and tokens included
+        return _bound_caller(ctx, session_token)[0], False
     with contextlib.suppress(
         OSError, ValueError, AttributeError
     ):  # an unreadable registry names no one; the caller stays unidentified
@@ -330,6 +440,23 @@ def _resolve_caller(
     slug, not whether it was defaulted (2026-09-05).
     """
     return _resolve_caller_ex(as_caller, ctx, session_token, caller_pubkey)[0]
+
+
+def _refuse_asserted_identity(tool_name: str, as_caller: str = "", caller_pubkey: str = "") -> "str | None":
+    """A refusal string if the call names its own caller; None to proceed.
+
+    The security correction of 18 Dec 2026 (01MA4JH54MQFR4098ZVT2DS6X8, section 2), kept by the gardener's answer of the
+    same day: on the recall and write verbs a caller never names itself. The caller is the bound slug of this session
+    (bonsai_session_start, then session_token), asserted today and harness-bound once her D1 to D5 are built. A named
+    `as_caller` or `caller_pubkey` is refused by name, never ignored, so a seat that relied on it hears why.
+    """
+    for name, val in (("as_caller", as_caller), ("caller_pubkey", caller_pubkey)):
+        if str(val or "").strip():
+            return (
+                f"[access refused — {tool_name}: {name} is not honoured; the caller is the bound slug of this "
+                "session (bonsai_session_start, then pass session_token). Nothing was done.]"
+            )
+    return None
 
 
 def _require_identified(caller: str, tool_name: str) -> "str | None":
@@ -863,6 +990,7 @@ except ImportError:
 import integrity_line as _integrity_line  # noqa: E402  after the sys.path setup above, like the imports beside it
 for _name in _integrity_line.NODE_CHANNEL:  # a process manager's IPC channel is not for this server's node children
     os.environ.pop(_name, None)
+import kin_binding as _kb  # noqa: E402  the same: D1 to D5 (the security rulings, 18 Dec 2026)
 import signer as _signer_mod  # noqa: E402  the same
 
 # ---------------------------------------------------------------------------
@@ -2643,16 +2771,11 @@ async def bonsai_recall_memory(
     ] = 5,
     as_caller: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: the slug of the agent making this call (a slug from agents/registry.json), "
-                "to bind this call to your own identity rather than inferring it "
-                "from the connection. Pass your own slug on your own-memory calls "
-                "so attribution and the owner-lock resolve to the right caller "
-                "even on a connection shared with another agent. Honoured only for "
-                "a real registry slug; empty = infer from session (default)."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
+    ] = "",
+    session_token: Annotated[
+        str,
+        Field(description="Session token from bonsai_session_start (required on SSE/HTTP transport)."),
     ] = "",
     ctx: Context | None = None,
 ) -> str:
@@ -2666,7 +2789,13 @@ async def bonsai_recall_memory(
         A markdown list of the most relevant episodes (kind · date · topic · summary + body),
         or a short note if nothing matched or recall is unavailable this session.
     """
-    _caller = _resolve_caller(as_caller, ctx)
+    _refused = _refuse_asserted_identity("bonsai_recall_memory", as_caller)
+    if _refused is not None:
+        return _refused
+    _caller = _resolve_caller("", ctx, session_token)
+    _id_guard = _require_identified(_caller, "bonsai_recall_memory")
+    if _id_guard is not None:
+        return _id_guard
     rm = _rm_bridge()
     if rm is None or not hasattr(rm, "rm_recall"):
         why = f": {_RM_BRIDGE_ERROR}" if _RM_BRIDGE_ERROR else ""
@@ -2742,16 +2871,7 @@ async def bonsai_write_file(
     ] = "",
     as_caller: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: the slug of the agent making this write (a slug from agents/registry.json), "
-                "to bind this write to your own identity rather than inferring it "
-                "from the connection. Pass your own slug on your own-memory writes "
-                "so attribution and the owner-lock resolve to the right caller "
-                "even on a connection shared with another agent. Honoured only for "
-                "a real registry slug; empty = infer from session (default)."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
     ] = "",
     session_token: Annotated[
         str,
@@ -2759,15 +2879,7 @@ async def bonsai_write_file(
     ] = "",
     caller_pubkey: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: Nostr/Buzz secp256k1 x-only hex pubkey (64 chars) of the "
-                "calling agent — from the Buzz event envelope. Resolved to a garden "
-                "slug via tools/buzz-nest/buzz-identity-map.json. Preferred over "
-                "as_caller for Buzz-hosted agents: stateless, no process-shared "
-                "session, survives multi-process MCP deployments."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
     ] = "",
     ctx: Context | None = None,
 ) -> str:
@@ -2780,7 +2892,10 @@ async def bonsai_write_file(
     Returns:
         Success message with path and byte count, or error string.
     """
-    _caller, _caller_defaulted = _resolve_caller_ex(as_caller, ctx, session_token, caller_pubkey)
+    _refused = _refuse_asserted_identity("bonsai_write_file", as_caller, caller_pubkey)
+    if _refused is not None:
+        return _refused
+    _caller, _caller_defaulted = _resolve_caller_ex("", ctx, session_token, "")
     _caller_marker = " (defaulted, not asserted)" if _caller_defaulted else ""
     _host_head = host_and_head(REPO_ROOT)
     _id_guard = _require_identified(_caller, "bonsai_write_file")
@@ -2957,16 +3072,7 @@ async def bonsai_append_file(
     ] = True,
     as_caller: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: the slug of the agent making this append (a slug from agents/registry.json), "
-                "to bind this write to your own identity rather than inferring it "
-                "from the connection. Pass your own slug on your own-memory writes "
-                "so attribution and the owner-lock resolve to the right caller "
-                "even on a connection shared with another agent. Honoured only for "
-                "a real registry slug; empty = infer from session (default)."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
     ] = "",
     session_token: Annotated[
         str,
@@ -2974,15 +3080,7 @@ async def bonsai_append_file(
     ] = "",
     caller_pubkey: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: Nostr/Buzz secp256k1 x-only hex pubkey (64 chars) of the "
-                "calling agent — from the Buzz event envelope. Resolved to a garden "
-                "slug via tools/buzz-nest/buzz-identity-map.json. Preferred over "
-                "as_caller for Buzz-hosted agents: stateless, no process-shared "
-                "session, survives multi-process MCP deployments."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
     ] = "",
     ctx: Context | None = None,
 ) -> str:
@@ -3004,7 +3102,10 @@ async def bonsai_append_file(
         Success message with appended byte count and new total size,
         or error string.
     """
-    _caller, _caller_defaulted = _resolve_caller_ex(as_caller, ctx, session_token, caller_pubkey)
+    _refused = _refuse_asserted_identity("bonsai_append_file", as_caller, caller_pubkey)
+    if _refused is not None:
+        return _refused
+    _caller, _caller_defaulted = _resolve_caller_ex("", ctx, session_token, "")
     _caller_marker = " (defaulted, not asserted)" if _caller_defaulted else ""
     _host_head = host_and_head(REPO_ROOT)
     _id_guard = _require_identified(_caller, "bonsai_append_file")
@@ -3118,15 +3219,7 @@ async def bonsai_delete_file(
     ] = True,
     as_caller: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: the slug of the agent making this call (a slug from agents/registry.json), "
-                "to bind this call to your own identity rather than inferring it "
-                "from the connection. Recorded in the audit log and echoed in the "
-                "result. Honoured only for a real registry slug; empty = infer "
-                "from session (default)."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
     ] = "",
     session_token: Annotated[
         str,
@@ -3134,15 +3227,7 @@ async def bonsai_delete_file(
     ] = "",
     caller_pubkey: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: Nostr/Buzz secp256k1 x-only hex pubkey (64 chars) of the "
-                "calling agent — from the Buzz event envelope. Resolved to a garden "
-                "slug via tools/buzz-nest/buzz-identity-map.json. Preferred over "
-                "as_caller for Buzz-hosted agents: stateless, no process-shared "
-                "session, survives multi-process MCP deployments."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
     ] = "",
     ctx: Context | None = None,
 ) -> str:
@@ -3158,7 +3243,10 @@ async def bonsai_delete_file(
     Returns:
         Success message or error string.
     """
-    _caller, _caller_defaulted = _resolve_caller_ex(as_caller, ctx, session_token, caller_pubkey)
+    _refused = _refuse_asserted_identity("bonsai_delete_file", as_caller, caller_pubkey)
+    if _refused is not None:
+        return _refused
+    _caller, _caller_defaulted = _resolve_caller_ex("", ctx, session_token, "")
     _caller_marker = " (defaulted, not asserted)" if _caller_defaulted else ""
     _id_guard = _require_identified(_caller, "bonsai_delete_file")
     if _id_guard is not None:
@@ -3325,15 +3413,7 @@ async def bonsai_move_file(
     ] = True,
     as_caller: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: the slug of the agent making this call (a slug from agents/registry.json), "
-                "to bind this call to your own identity rather than inferring it "
-                "from the connection. Recorded in the audit log and echoed in the "
-                "result. Honoured only for a real registry slug; empty = infer "
-                "from session (default)."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
     ] = "",
     session_token: Annotated[
         str,
@@ -3341,15 +3421,7 @@ async def bonsai_move_file(
     ] = "",
     caller_pubkey: Annotated[
         str,
-        Field(
-            description=(
-                "Optional: Nostr/Buzz secp256k1 x-only hex pubkey (64 chars) of the "
-                "calling agent — from the Buzz event envelope. Resolved to a garden "
-                "slug via tools/buzz-nest/buzz-identity-map.json. Preferred over "
-                "as_caller for Buzz-hosted agents: stateless, no process-shared "
-                "session, survives multi-process MCP deployments."
-            ),
-        ),
+        Field(description="Not honoured: the caller is the bound slug of this session. Refused by name if set."),
     ] = "",
     ctx: Context | None = None,
 ) -> str:
@@ -3361,7 +3433,10 @@ async def bonsai_move_file(
     Returns:
         Success message or error string.
     """
-    _caller, _caller_defaulted = _resolve_caller_ex(as_caller, ctx, session_token, caller_pubkey)
+    _refused = _refuse_asserted_identity("bonsai_move_file", as_caller, caller_pubkey)
+    if _refused is not None:
+        return _refused
+    _caller, _caller_defaulted = _resolve_caller_ex("", ctx, session_token, "")
     _caller_marker = " (defaulted, not asserted)" if _caller_defaulted else ""
     _host_head = host_and_head(REPO_ROOT)
     _id_guard = _require_identified(_caller, "bonsai_move_file")
@@ -4300,9 +4375,14 @@ _EXONYM = {
 
 
 def _registry_entry(slug: str) -> dict:
-    """Return the registry entry for a slug, or {} (fail-safe)."""
-    with contextlib.suppress(OSError, ValueError, AttributeError):  # an unreadable registry knows no entry
-        reg = json.loads((REPO_ROOT / "agents" / "registry.json").read_text("utf-8"))
+    """Return the registry entry for a slug, or {} (fail-safe). The roster is found as garden.json is (_garden_file): a
+    served tree's own copy is not its master when the garden keeps a split registry. A registry that did not load, or
+    a roster that cannot be resolved or read, knows no entry (the security read's should of 01MA4VWTKSAAHCJ1Y4GXWBKE40)."""
+    p, _repo, _why = _garden_file("agents/registry.json")
+    if p is None:
+        return {}
+    with contextlib.suppress(Exception):  # noqa: BLE001  an unreadable roster knows no entry
+        reg = json.loads(p.read_text("utf-8"))
         for a in reg.get("agents", []):
             if a.get("slug") == slug:
                 return a
@@ -4868,7 +4948,22 @@ def _session_start_blocking(agent_slug: str, verbose: bool, ctx: Context | None)
     # agents/<slug>/memory/working-state.md and agents/<other>/memory/journal/2026-07-15.md.
     _session_start_entry = _registry_entry(slug) if slug else {}
 
-    if slug and _session_start_entry and ctx is not None:
+    _harness = None
+    if _BINDER is not None and slug:  # D2 to D4, and K6: session_start must equal the binding or it refuses
+        _v = _BINDER.check(_peer_of(ctx))
+        if not _v.ok:
+            _bind_note(f"session_start({slug}) refused: {_v.why}")
+            return f"[access refused — bonsai_session_start: {_v.why}. Nothing was loaded; no session_token.]"
+        _kok, _kwhy = _kin_ok_why(slug)
+        if not _kok:
+            return f"[access refused — bonsai_session_start: {_kwhy}. Nothing was loaded; no session_token.]"
+        _ok, _why = _BINDER.bind_from_session_start(_v.harness, slug)
+        _bind_note(f"session_start({slug}) by harness {_v.harness[0]}: {_why}")
+        if not _ok:
+            return f"[access refused — bonsai_session_start: {_why}. Nothing was loaded; no session_token.]"
+        _harness = _v.harness
+
+    if slug and _session_start_entry and ctx is not None and _BINDER is None:
         with contextlib.suppress(AttributeError, TypeError):  # a context without a usable session is not registered
             _CALLER_BY_SESSION[ctx.session] = slug
 
@@ -4950,7 +5045,11 @@ def _session_start_blocking(agent_slug: str, verbose: bool, ctx: Context | None)
     if slug and _session_start_entry:
         _new_tok = str(uuid.uuid4())
         _SESSION_TOKENS[_new_tok] = (slug, _time_module.time() + _SESSION_TOKEN_TTL)
+        if _harness is not None:
+            _TOKEN_HARNESS[_new_tok] = _harness
         _tok_line = f"\nsession_token: {_new_tok}"
+        if _BINDER is not None:
+            _tok_line += f"\ncaller: {slug} {_caller_grade(ctx)}"
     try:
         _proc_lines = "\n" + _meta_process_lines()
     except Exception:
@@ -5051,6 +5150,7 @@ async def bonsai_location(
             ),
         ),
     ] = 0,
+    ctx: Context | None = None,
 ) -> str:
     """
     Return the freshest reachable location/time for a principal, fail-closed.
@@ -5059,10 +5159,18 @@ async def bonsai_location(
     applies the §4.1 freshness/clock-skew rules, and returns an honest one-line
     summary: a fresh fix with local time, or an explicit STALE / absent line.
     Never fabricates a location or a local time.
+
+    On the unix socket only a session bound to a kin reads the location: a peer with no harness, or a seat that has bound no
+    kin, gets nothing (S11 of the security read of c889c96, 01MA6Y9SRPYW0FF7D5RQGCA1DS: whereabouts are not open-scope
+    material).
     """
+    if _BINDER is not None:
+        _who, _v = _bound_caller(ctx)
+        if _who == "unidentified":
+            return f"[access refused — bonsai_location: a location is read only by a session bound to a kin ({_v.why}).]"
     p = (principal or _garden_owner()).strip().lower()
     if not _principal_known(p):
-        return f"no principal {p!r} in this garden: its location is not read here"
+        return f"no principal {p!r} in this garden: a location is not read here"
     guarded = _principal_guarded(p)
     fresh = max_age_minutes if max_age_minutes and max_age_minutes > 0 else None
     return _location_summary(p, guarded, fresh)
@@ -5617,6 +5725,94 @@ def _exec_gate() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Kin-bound sessions: the hook's bind, and the unix-socket transport (D1, D3)
+# ---------------------------------------------------------------------------
+
+
+@mcp.custom_route("/bind", methods=["POST"])
+async def _bind_route(request):
+    """D3: a hook on the kin skill's invocation says bind(<kin plugin>:<slug>). No secret in, none out."""
+    from starlette.responses import JSONResponse
+
+    if _BINDER is None:
+        return JSONResponse({"ok": False, "why": "binding is served only on the unix socket"}, status_code=404)
+    v = _BINDER.check(request.scope.get("bonsai.peer"))
+    if not v.ok:
+        _bind_note(f"bind refused: {v.why}")
+        return JSONResponse({"ok": False, "why": v.why}, status_code=403)
+    try:
+        body = await request.json()
+        skill = body.get("skill") if isinstance(body, dict) else None
+    except Exception:  # noqa: BLE001 — a body that is not JSON names no skill
+        skill = None
+    ok, why = _BINDER.bind_from_hook(v.harness, skill, _kin_ok)
+    _bind_note(f"bind({skill!r}) by harness {v.harness[0]}: {why}")
+    return JSONResponse({"ok": ok, "why": why}, status_code=200 if ok else 409)
+
+
+_UNIX_SOCKET = _flag("--socket") or os.path.expanduser("~/.bonsai-garden/run/bonsai-mcp.sock")
+
+
+def _unix_listener(path: str):
+    """A unix socket at path, 0600 in a 0700 directory of ours. A live socket there is refused, never replaced."""
+    import socket as _socket
+    import stat as _stat
+
+    d = Path(path).parent
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    if d.stat().st_uid != os.getuid():
+        sys.exit(f"bonsai-mcp: {d} is not this user's; refusing to serve there")
+    if os.path.lexists(path):
+        if not _stat.S_ISSOCK(os.lstat(path).st_mode):
+            sys.exit(f"bonsai-mcp: {path} exists and is not a socket; refusing to replace it")
+        probe = _socket.socket(_socket.AF_UNIX)
+        try:
+            probe.connect(path)
+            sys.exit(f"bonsai-mcp: a daemon already answers on {path}")
+        except OSError:
+            os.unlink(path)  # a stale socket of a daemon that is gone
+        finally:
+            probe.close()
+    s = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    old = os.umask(0o177)
+    try:
+        s.bind(path)
+    finally:
+        os.umask(old)
+    os.chmod(path, 0o600)
+    s.listen(128)
+    return s
+
+
+def _serve_unix(path: str, bind_by_hook: bool) -> None:
+    """D1: serve the MCP on a unix socket only. No TCP port is opened (K2). Each connection's peer is read once, when
+    it is made, and handed to every request on it as scope['bonsai.peer']."""
+    import uvicorn
+    from uvicorn.protocols.http.h11_impl import H11Protocol
+
+    global _BINDER
+    _BINDER = _kb.Binder(_kb.Facts(), hooks_relied_on=bind_by_hook)
+
+    class _PeerProtocol(H11Protocol):
+        def connection_made(self, transport):  # type: ignore[override]
+            super().connection_made(transport)
+            peer = _BINDER.connect(transport.get_extra_info("socket"))
+            inner = self.app
+
+            async def app(scope, receive, send):
+                if scope.get("type") == "http":
+                    scope["bonsai.peer"] = peer
+                await inner(scope, receive, send)
+
+            self.app = app
+
+    sock = _unix_listener(path)
+    config = uvicorn.Config(mcp.streamable_http_app(), http=_PeerProtocol, lifespan="on", log_level="warning")
+    uvicorn.Server(config).run(sockets=[sock])
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -5625,14 +5821,25 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="bonsai_mcp — a Bonsai Garden's gated file access MCP server")
     parser.add_argument(
         "--transport",
-        choices=["stdio", "http"],
+        choices=["stdio", "http", "unix"],
         default="stdio",
-        help="Transport mode: 'stdio' (default) or 'http' (streamable-HTTP for future REST layer)",
+        help="Transport mode: 'stdio' (default), 'http' (streamable HTTP on 127.0.0.1) or 'unix' (streamable HTTP on a "
+        "unix socket, kin-bound sessions: the security rulings D1 to D5)",
+    )
+    parser.add_argument(
+        "--socket",
+        default=None,
+        help="The unix socket for --transport unix (default ~/.bonsai-garden/run/bonsai-mcp.sock)",
+    )
+    parser.add_argument(
+        "--bind-by-hook",
+        action="store_true",
+        help="Rely on the hooks' bind (D3) and let session_start only agree with the bind. Off until the hooks are watched.",
     )
     parser.add_argument(
         "--garden",
         default=None,
-        help="Root of the garden to serve (a pot launches its own server with `--garden .`); read before anything else at import",
+        help="Root of the garden to serve (a pot launches the server with `--garden .`); read before anything else at import",
     )
     parser.add_argument(
         "--port",
@@ -5653,7 +5860,9 @@ if __name__ == "__main__":
         file=sys.stderr,
     )
 
-    if args.transport == "http":
+    if args.transport == "unix":
+        _serve_unix(_UNIX_SOCKET, args.bind_by_hook)
+    elif args.transport == "http":
         mcp.run(transport="streamable-http")
     else:
         mcp.run()

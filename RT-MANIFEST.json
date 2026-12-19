@@ -1,7 +1,7 @@
 {
   "format": "bonsai-garden-rt-manifest/2",
   "name": "bonsai-garden-rt",
-  "version": "0.9.8-rc",
+  "version": "0.9.9-rc",
   "files": [
     {
       "path": ".LICENSE-CC-BY-SA-4.0.bonsaisig",
@@ -23,8 +23,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "6f5f433732330652f7c1ba0c66993fe5d9432ebc8b44c875b0727dd299affaae",
-      "bytes": 4343,
+      "sha256": "31abfb6fdaa88ae383908245cd6cee72383397f0738261b30eb679c810e65d56",
+      "bytes": 4969,
       "mode": "100644"
     },
     {
@@ -47,7 +47,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "f403ccb0a45b81d8bb5c21040e6278d30c5da868eb3ff8e8a242dd3d30ab1eec",
+      "sha256": "41519249bc65cdef2a8c92705b27bc00dc5fdfd374a2e61ca8bec973afd97f5d",
       "bytes": 7108,
       "mode": "100644"
     },
@@ -76,6 +76,12 @@
       "mode": "100644"
     },
     {
+      "path": "tools/bonsai-mcp/.kin_binding.py.bonsaisig",
+      "sha256": "4d76ddbc1374b7c644bcedd3b2da4e0ad94ef98a6c13261ce669f8071da95a14",
+      "bytes": 539,
+      "mode": "100644"
+    },
+    {
       "path": "tools/bonsai-mcp/.pyproject.toml.bonsaisig",
       "sha256": "1c12b2ffcd414b7e9e690cdb0eed108665be83ee2eef7770893827eb85f0f825",
       "bytes": 543,
@@ -89,7 +95,7 @@
     },
     {
       "path": "tools/bonsai-mcp/.server.py.bonsaisig",
-      "sha256": "cd5d9db5bf3488127a229b346c8ea7dbd95046e9188f66b14a70d8693099daf6",
+      "sha256": "0e7eaab8cd20fe4d95066c8f912997f0ad5281676ae173d606f7eec6b7408d7c",
       "bytes": 534,
       "mode": "100644"
     },
@@ -130,6 +136,12 @@
       "mode": "100644"
     },
     {
+      "path": "tools/bonsai-mcp/kin_binding.py",
+      "sha256": "d283fef78279c90756ee66dee433ea18f134885216e9592dd80bb248f481cb51",
+      "bytes": 18548,
+      "mode": "100644"
+    },
+    {
       "path": "tools/bonsai-mcp/pyproject.toml",
       "sha256": "072f2314de65a164aa62bf5ac4a3eafb920c2e82882ad6a937a6a30f40ca41a0",
       "bytes": 1652,
@@ -143,8 +155,8 @@
     },
     {
       "path": "tools/bonsai-mcp/server.py",
-      "sha256": "1a1a469d8cbcbcf0eff6261a4c40dad4fe94f774c8c126026b6b54f03acb9aad",
-      "bytes": 259926,
+      "sha256": "50b046e2f435e3fcf631d319249acf261cf49fe191966970c70fdd270cd569c0",
+      "bytes": 269808,
       "mode": "100644"
     },
     {
@@ -163,6 +175,18 @@
       "path": "tools/bonsai-mcp/uv.lock",
       "sha256": "5ca493396bd28a1d1c65e3a876f0ffa25e4920301cee8466a187d6ca29b0baca",
       "bytes": 207710,
+      "mode": "100644"
+    },
+    {
+      "path": "tools/hooks/claude-code/.bind-kin.py.bonsaisig",
+      "sha256": "a0f2abc2c7771d14c6f81e3d9f6336aaf35fd9a761b0fb5dc752d4713fc9923b",
+      "bytes": 543,
+      "mode": "100644"
+    },
+    {
+      "path": "tools/hooks/claude-code/bind-kin.py",
+      "sha256": "eb845cde0f495e9ed835764ab2e09fef03ad18ee6e807787e1b114017ea0813c",
+      "bytes": 3228,
       "mode": "100644"
     },
     {

@@ -1,0 +1,12 @@
+{
+  "format": "bonsaisig/2",
+  "id": "01MA4RXBQ068NX5WH6RB83S75N",
+  "signer": "baisai",
+  "role": "owner",
+  "fingerprint": "03001aee3fa7a4bd5177ce1e87c73ad3",
+  "timestamp": "2026-12-19T11:39:21Z",
+  "algorithm": "ed25519+blake2b512",
+  "target": "tools/bonsai-mcp/kin_binding.py",
+  "file-hash": "269e4f6cffd689b070082690a119f346dece3889b2dbe96197c33294f75910d39a7465bef02e330ac06f0a4749f9fa56efe49bb64bfac57b1c4dba4ba5465c31",
+  "signature": "GLZw79/Le7oS3HWA7E4xZLaauhpq4Mbt5S0MyYk6mR0kWKtjTTebOTkf6jb9mZgkr+3wnAWMHn935tQMK6sTBw=="
+}

@@ -1,0 +1,12 @@
+{
+  "format": "bonsaisig/2",
+  "id": "01MA4RXBQ068NX5WH6RB83S75P",
+  "signer": "baisai",
+  "role": "owner",
+  "fingerprint": "03001aee3fa7a4bd5177ce1e87c73ad3",
+  "timestamp": "2026-12-19T11:39:21Z",
+  "algorithm": "ed25519+blake2b512",
+  "target": "tools/hooks/claude-code/bind-kin.py",
+  "file-hash": "30f24302552b73bddd58c1c15e548ead0fa0bfdb933476f9380e09cbe9f48e445ee85e12810fa5f01aef78180960e680a547cddca3738795a87a81d6e4483df3",
+  "signature": "lCEGtYbZupwjUmgYN3YQ25WeTWDgaqSY7DBIutbX3cOejswRrRDaMySNTMzVGEIxPfVZr/ee+JNxoQZUoFhMAA=="
+}

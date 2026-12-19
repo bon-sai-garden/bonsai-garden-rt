@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.9-rc
+
+A release candidate, still tested before 1.0.
+
+**A session is bound to one kin, over a socket only the daemon's own user can open.** With `--transport unix` the garden's MCP serves a unix socket (mode 0600, in a directory of mode 0700) in place of a TCP port. The first `session_start` of a harness binds that session to one kin; every read that needs a caller answers for the bound kin only, and a second kin is refused. A peer that is not a harness, such as a scheduled job or the desktop bridge, reads nothing that needs a caller, and the location is served only to a bound session. Over TCP nothing changes.
+
 ## 0.9.8-rc
 
 A release candidate, still tested before 1.0.
