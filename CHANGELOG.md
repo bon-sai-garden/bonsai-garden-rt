@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.11-rc
+
+A release candidate, still tested before 1.0.
+
+**A kin who arrived from another garden is checked as the one package they arrived as.** A body the roster records as an arrival, or one that holds a `MANIFEST.json`, is no longer checked file by file at session start. Such a body goes to the paired seed's published-package check, which runs the host's own verifier, never one from inside the package, against the published keys and the fingerprint the host accepted. Its ok line names the accepted passport it read, from the host's ledger. Every other answer stops the session: no paired seed, a missing check, a held or failed verdict, a timeout. There is no fallback to the per-file checks, and a removed manifest does not bring one back.
+
+Three consequences, all meant. Such a kin does not wake offline, since the published keys must answer. The check reads the git index, so an arrival unpacked into a garden that is not a git tree is refused. And a host whose signer has no paired seed now stops on any body holding a stray `MANIFEST.json`, where it once read that body as source.
+
 ## 0.9.10-rc
 
 A release candidate, still tested before 1.0.

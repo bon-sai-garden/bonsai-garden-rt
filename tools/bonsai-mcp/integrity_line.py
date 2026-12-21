@@ -453,6 +453,23 @@ def body_of(repo_root: Path, slug: str, resolve: Resolver) -> tuple[Path | None,
     return skill.parent, repo == repo_root.name, ""
 
 
+def _arrived(repo_root: Path, slug: str) -> bool:
+    """True when the row whose body this slug uses (the one behind a shared: row, as body_of reads it) records an
+    accepted arrival from another garden (carried-from). An unreadable registry answers True: the package check then
+    refuses, which is a STOP, never a way to the per-file checks."""
+    try:
+        reg = json.loads((repo_root / "agents" / "registry.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return True
+    rows = reg.get("agents", []) if isinstance(reg, dict) else reg
+    entries = {a.get("slug"): a for a in rows if isinstance(a, dict)}
+    a = entries.get(slug) or {}
+    shintai = str(a.get("shintai") or "")
+    if shintai.startswith("shared:"):
+        a = entries.get(shintai.split(":", 1)[1]) or {}
+    return bool(a.get("carried-from"))
+
+
 def line(
     repo_root: Path,
     slug: str,
@@ -486,6 +503,28 @@ def line(
         # The verifier is the SIGNER's (signer.py): the origin's own sign.py for its own garden, the wired core's Node
         # verifier for a pot. A caller that names `sign_py` (the tests, the CLI) gets the Python one, as before.
         signer = signer or _signer.PySigner(sign_py or repo_root / "tools" / "sign.py")
+        # A registered installed arrival is checked by the wired core's trusted
+        # package verifier, with published keys and the host's accepted fingerprint.
+        # Never execute the verifier supplied inside the package itself.
+        # The registry decides, not the disk: an arrival (a row with carried-from) is a package even when its
+        # manifest is gone, so a removed MANIFEST.json is a refusal, never a way back to the per-file checks.
+        # Two consequences, both fail-closed and meant (the security read, 21 Dec): a signer with no wired core (the
+        # origin's own PySigner) STOPs on any body holding a stray MANIFEST.json, where it once read it as source;
+        # and the helper reads the git index, so an arrival unzipped into a pot that is not a git tree is refused.
+        # The helper's ok also needs the published key list: offline, such a kin does not wake.
+        if (body / "MANIFEST.json").exists() or _arrived(repo_root, slug):
+            core = getattr(signer, "core", None)
+            if core is None:
+                return f"STOP — cannot check package: no trusted core verifier — {STOP_TAIL}"
+            verifier = Path(core) / "skills/bonsai-garden-keys/lib/published-package.mjs"
+            if not verifier.is_file():
+                return f"STOP — cannot check package: {verifier} is missing — {STOP_TAIL}"
+            r = _run([getattr(signer, "node", None) or "node", str(verifier), str(repo_root), str(body)], timeout)
+            first = _first(r)
+            # _first normalizes whitespace; compare words, not spacing.
+            if r.returncode == 0 and first.startswith("ok integrity:"):
+                return "ok · installed package · " + first
+            return f"STOP — {first} — {STOP_TAIL}"
         if conformance is None:
             core = core_beside(repo_root)
             if core is None:
