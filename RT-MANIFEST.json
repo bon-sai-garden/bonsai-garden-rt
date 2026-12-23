@@ -1,7 +1,7 @@
 {
   "format": "bonsai-garden-rt-manifest/2",
   "name": "bonsai-garden-rt",
-  "version": "0.9.15-rc",
+  "version": "0.9.15.1-rc",
   "files": [
     {
       "path": ".LICENSE-CC-BY-SA-4.0.bonsaisig",
@@ -23,8 +23,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "a5d06fd07ee2d5daba46d4881a575d32eac1a7aea377e28aec9b7194916bb94e",
-      "bytes": 11559,
+      "sha256": "87ddfc47d99c9114a00c4861560e74d2de16d75ba96379f6a497ca7b88586f11",
+      "bytes": 12010,
       "mode": "100644"
     },
     {
@@ -47,8 +47,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "370732ababbad639e4276dc9e7af424be96eca36049c9925a8b002aec7226776",
-      "bytes": 8754,
+      "sha256": "f3d81ea68ff6e657ba891ad3ce7e96c08f9a9353d99f31bbdcd1d9601a76ec06",
+      "bytes": 9173,
       "mode": "100644"
     },
     {

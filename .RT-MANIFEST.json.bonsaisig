@@ -4,9 +4,9 @@
   "signer": "baisai",
   "role": "owner",
   "fingerprint": "03001aee3fa7a4bd5177ce1e87c73ad3",
-  "timestamp": "2026-12-23T16:48:44Z",
+  "timestamp": "2026-12-23T22:33:08Z",
   "algorithm": "ed25519+blake2b512",
   "target": "RT-MANIFEST.json",
-  "file-hash": "0dd686c0f5d1e4e42edc03243de9c27f6a430ad46ef9c7706fd80520af8b4573c3ab45801126a05d802c7294d3eb2d50a676ebab1fbd60b36116e4e5c26ef44a",
-  "signature": "CHka7Mhc9ZsJb5tcwLfmqRIbTcdMqBkPF54ycbG3+KBKTMftCI5E7VvNBhRQJhXVsu1cli7bqfmiuYIzZyXIAw=="
+  "file-hash": "bb5574ab1f929d6cf424a5961947447e7aeedcad7ffb0688488ba9ada8fe561dec959218d39530f65dac67f2a1fe9ee3f375f74d61c02a481d5c1c54279752cd",
+  "signature": "tK1ORIHqGAy7Z3lFz0cD7NvSvY5xxRuvwrurucMduoJDwQWScIro12/X3265U3Ujd15paz+bh4UL1HX6zfM5Dw=="
 }

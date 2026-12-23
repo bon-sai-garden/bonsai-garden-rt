@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.15.1-rc
+
+A build of 0.9.15-rc: the same runtime, with its README new.
+
+**Sai verified on Anthropic Claude and OpenAI Codex.** The README now says where rt runs on both harnesses: `install` registers the garden's MCP for Claude Code, and `install --client codex` registers it in OpenAI Codex alone. Since 23 December 2026, release 0.9.15-rc, a teammate has entered a second garden through OpenAI Codex and passed his own integrity check there.
+
 ## 0.9.15-rc (in progress)
 
 A release candidate, still tested before 1.0.
