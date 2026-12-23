@@ -1,7 +1,7 @@
 {
   "format": "bonsai-garden-rt-manifest/2",
   "name": "bonsai-garden-rt",
-  "version": "0.9.11-rc",
+  "version": "0.9.15-rc",
   "files": [
     {
       "path": ".LICENSE-CC-BY-SA-4.0.bonsaisig",
@@ -23,8 +23,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "785e80e2dd242bc2a1fa5a7c10850f7607bc64d5119d4970bfef749222f1ac1c",
-      "bytes": 7661,
+      "sha256": "a5d06fd07ee2d5daba46d4881a575d32eac1a7aea377e28aec9b7194916bb94e",
+      "bytes": 11559,
       "mode": "100644"
     },
     {
@@ -47,8 +47,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "ec43764a60fa6b3de13365d08034bee7f7859f3b2dc9f0d383c02e921a7e68d0",
-      "bytes": 7112,
+      "sha256": "370732ababbad639e4276dc9e7af424be96eca36049c9925a8b002aec7226776",
+      "bytes": 8754,
       "mode": "100644"
     },
     {
@@ -95,13 +95,13 @@
     },
     {
       "path": "tools/bonsai-mcp/.server.py.bonsaisig",
-      "sha256": "387accb0e1290e0fae347932f187d67cafe29590863c9eda8f891506547b2f04",
+      "sha256": "7186a00cea10037ffb909ea09f6240c1a758d3bcc6f9157da3599359390ca581",
       "bytes": 534,
       "mode": "100644"
     },
     {
       "path": "tools/bonsai-mcp/.signer.py.bonsaisig",
-      "sha256": "c74a013136921a01f5326739e0fe62648c639481c3d96336e5c6b1b7711b4823",
+      "sha256": "ea509c3f565e1197387084d3fa2ec4f03d92c8bb6114b4e6104881ae7e670404",
       "bytes": 534,
       "mode": "100644"
     },
@@ -155,14 +155,14 @@
     },
     {
       "path": "tools/bonsai-mcp/server.py",
-      "sha256": "fee811b5aeda3648ef0e379ffd8b7b21033beb5c1347ad016fdf24bab7298edf",
-      "bytes": 273157,
+      "sha256": "8b3b70a6ef5c832319a4d37fa64b2f2882452a1654ac6579a6e6c14e31f54354",
+      "bytes": 283383,
       "mode": "100644"
     },
     {
       "path": "tools/bonsai-mcp/signer.py",
-      "sha256": "7ac0b430601e1baaed0b1ce23b124a1c3e7469b63fc461b737a09724ea46c5a9",
-      "bytes": 38763,
+      "sha256": "16dcd9a2102e8d3e5a6a023a2f7c34e20e5eadff15c682e2435214f6bf933ccb",
+      "bytes": 39314,
       "mode": "100644"
     },
     {
@@ -221,7 +221,7 @@
     },
     {
       "path": "tools/rt/.doctor.mjs.bonsaisig",
-      "sha256": "748117774ed14c13121a2e5012b66ec5a82264bf6267ba94736f7901062ab401",
+      "sha256": "a08d595bb5962d2b7dcb40e12fef45a61a736eaa94d4d52565634ddf18f9ee20",
       "bytes": 527,
       "mode": "100644"
     },
@@ -233,8 +233,8 @@
     },
     {
       "path": "tools/rt/doctor.mjs",
-      "sha256": "30176694bf13851691fd899936b604a66e65a4d3ea373e1051dab22811185035",
-      "bytes": 14091,
+      "sha256": "fb35f735c2b62efffa0cfa20006150ff6ff9b0ac177bd4584feaa9ca86cf704b",
+      "bytes": 15853,
       "mode": "100755"
     },
     {

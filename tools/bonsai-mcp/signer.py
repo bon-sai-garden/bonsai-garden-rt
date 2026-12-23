@@ -84,6 +84,13 @@ def service_refusal(pot: Path, slug: str) -> str | None:
         return f"{slug} is not in this pot's registry; only a key the pot lists can seal here; nothing written"
     if entry.get("origin"):
         return f"{slug}'s key is the origin's, and no one in this garden holds that key; nothing written"
+    if isinstance(entry.get("carried-from"), dict):
+        # arrival rehearsal F13, 22 Dec 2026: an arrival keeps the key of the garden they came from, and no salt of this garden
+        # derives it; the service never seals for them, whatever this garden's custody
+        return (
+            f"{slug} came from another garden and keeps that garden's key: no salt here seals for them, and this tool does not try. "
+            f"Seal at the gardener's terminal with seal-staged --as {slug} --home-pot <their home's pot>; nothing written"
+        )
     root, gardener = garden.get("name"), garden.get("gardener")
     if slug == root or slug == gardener or entry.get("type") not in SERVICE_SEALS:
         what = "the garden's root" if slug == root else "the gardener" if slug == gardener else f"a {entry.get('type')}"

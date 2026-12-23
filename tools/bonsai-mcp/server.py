@@ -67,6 +67,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile as _tempfile
@@ -702,6 +703,79 @@ def _seat_title(slug: str, now: "_dt.datetime | None" = None) -> str:
     return f"[{slug.upper()}] {when.strftime('%d.%m.%y - %H:%M')}"
 
 
+def _integrity_of(slug: str) -> str:
+    """The integrity line for `slug`, the one session_start shows; also asked before an arrival's package copy of a shared
+    document is served (_arrival_shared_copy). One function, so the two can never read the body differently."""
+
+    def _place(rel):
+        if _ROUTER is None:
+            return REPO_ROOT.name, REPO_ROOT / rel
+        r = _ROUTER.resolve(rel)
+        return r.repo, r.path
+
+    _pot = REPO_ROOT if _is_pot() else None
+    _core = _wired_core(_pot) if _pot is not None else _integrity_line.core_beside(REPO_ROOT)
+    return _integrity_line.line(
+        REPO_ROOT,
+        slug,
+        _place,
+        sign_py=_origin_sign_py(),
+        signer=_signer(),
+        conformance=(_core / "tools" / "check-shintai-conformance.py") if _core else None,
+        pot=_pot,
+        no_core=(_pot is not None and _core is None),
+        pin=(_integrity_line.pin_for(_pot, slug) if _pot is not None else None),
+    )
+
+
+# an arrival's verified package, by the sha256 of its MANIFEST.json bytes: verified once per process and manifest
+_ARRIVAL_VERIFIED: dict = {}
+_SHARED_RE = re.compile(r"agents/shared/([A-Za-z0-9][A-Za-z0-9._-]*\.md)")
+
+
+def _arrival_shared_copy(path: str, caller: str) -> "tuple[str, str] | str | None":
+    """An arrival's own copy of a shared document (arrival rehearsal F1, 22 Dec 2026). A host garden need not keep
+    agents/shared/ (a garden may keep the law in lore/), and a kin carried from another garden reads the codex and the
+    routines from their own package. When `path` is agents/shared/<name>.md and this garden has none, and the caller's
+    row records an accepted arrival (carried-from) whose body is a sealed package: the package's assets/<name>.md, served
+    only when the package's integrity line reads ok and the package's MANIFEST.json lists that file with these bytes.
+    Returns (text, source), or a refusal string that says why, or None when the path is not this case. Never a host
+    path into another garden."""
+    m = _SHARED_RE.fullmatch(path)
+    if not m or not caller:
+        return None
+    reg = _roster() or {}
+    rows = reg.get("agents", []) if isinstance(reg, dict) else []
+    row = next((a for a in rows if isinstance(a, dict) and a.get("slug") == caller), None)
+    if not row or not isinstance(row.get("carried-from"), dict):
+        return None
+    body_rel = str(row.get("path") or f"agents/{caller}")
+    body = REPO_ROOT / body_rel
+    rel = f"assets/{m.group(1)}"
+    src = f"{body_rel}/{rel}"
+    try:
+        man_bytes = (body / "MANIFEST.json").read_bytes()
+        man = json.loads(man_bytes)
+    except (OSError, ValueError):
+        return f"Error: '{path}' does not exist here, and {caller}'s package has no readable MANIFEST.json to serve a copy from."
+    want = (man.get("files") or {}).get(f"{body.name}/{rel}") if man.get("algorithm") == "sha256" else None
+    if not want:
+        return f"Error: '{path}' does not exist here, and {caller}'s package carries no {rel} to read instead."
+    key = hashlib.sha256(man_bytes).hexdigest()
+    if _ARRIVAL_VERIFIED.get(caller) != key:
+        line = _integrity_of(caller)
+        if not line.startswith("ok"):
+            return f"Error: '{path}' does not exist here, and {caller}'s package did not verify, so its copy is not served: {line}"
+        _ARRIVAL_VERIFIED[caller] = key
+    f = body / rel
+    if f.is_symlink() or not f.is_file():
+        return f"Error: {src} is not a regular file; not served."
+    data = f.read_bytes()
+    if hashlib.sha256(data).hexdigest() != want:
+        return f"Error: {src} is not the bytes {caller}'s sealed manifest lists; not served."
+    return data.decode("utf-8", errors="replace"), src
+
+
 def _env_block(slug: str, ctx: Context | None) -> str:
     """One environment block every seat renders the same way (the gardener, 2026-09-23:
     *"I would also want env to be displayed… We were running old versions for long
@@ -769,31 +843,13 @@ def _env_block(slug: str, ctx: Context | None) -> str:
 
     # Anything but `ok` is a stop (AGENTS.md, "Every kin"), so this line never reads `unknown`: a
     # check that cannot run is a STOP naming why. The body is placed by the repo router.
-    def _place(rel):
-        if _ROUTER is None:
-            return REPO_ROOT.name, REPO_ROOT / rel
-        r = _ROUTER.resolve(rel)
-        return r.repo, r.path
-
     # The verifier and the conformance checker are the DAEMON's tools (its own tree), never the served garden's:
     # a new garden's pot has no tools/ (Bonsai's rehearsal, gap 59, 2026-10-11).
     # A served pot's checker is the core THE POT IS WIRED TO (git config bonsai.core, set by install-runtime), never a sibling of
     # the daemon's tree by name: a stranger's garden has no such sibling. Our own garden keeps its core beside it: the one
     # repo its routing table lists that holds core's signer, found by marker, never by name (2026-10-11, 2026-10-21).
-    _pot = REPO_ROOT if _is_pot() else None
-    _core = _wired_core(_pot) if _pot is not None else _integrity_line.core_beside(REPO_ROOT)
     integrity = safe(
-        lambda: _integrity_line.line(
-            REPO_ROOT,
-            slug,
-            _place,
-            sign_py=_origin_sign_py(),
-            signer=_signer(),
-            conformance=(_core / "tools" / "check-shintai-conformance.py") if _core else None,
-            pot=_pot,
-            no_core=(_pot is not None and _core is None),
-            pin=(_integrity_line.pin_for(_pot, slug) if _pot is not None else None),
-        ),
+        lambda: _integrity_of(slug),
         f"STOP — the integrity check did not run — {_integrity_line.STOP_TAIL}",
     )
 
@@ -2347,6 +2403,105 @@ def _home_access_guard(path: str, caller: str, allow_bootstrap: bool = True, all
         return _guard_fault("home lock", path, exc)
 
 
+PACKAGE_OF = Path("skills") / "bonsai-garden-keys" / "bin" / "package-of.mjs"  # core's one package rule, asked, never copied here
+
+
+def _garden_core() -> "Path | None":
+    """The core the package rule is asked of: the one this garden's own config wires (git config bonsai.core, set by install-runtime), else, for
+    our own garden, which is wired to none, the one its routing table lists beside it, found by core's signer marker
+    (integrity_line.core_beside), as the integrity line finds it. Never a path guessed by name."""
+    return _wired_core(REPO_ROOT) or _integrity_line.core_beside(REPO_ROOT)
+
+
+def _repo_of(p: Path) -> "Path | None":
+    """The checkout a resolved path lies in: the nearest folder at or above it holding .git, by marker. A routed write lands in another
+    garden repo than the one served, and core's rule is asked of that repo, with the path as it is there."""
+    cur = p if p.is_dir() and not p.is_symlink() else p.parent
+    while True:
+        if (cur / ".git").exists():
+            return cur
+        if cur.parent == cur:
+            return None
+        cur = cur.parent
+
+
+def _package_rule(paths: "list[str]", routed: "Path | None" = None) -> "tuple[str | None, str | None]":
+    """(the package the first inside path lies in, None) or (None, why it could not be judged). Core holds the rule (lib/package-guard.mjs: a
+    MANIFEST.json or its seal at or above the path, or an arrival's roster body, walked as written and as resolved) and answers it through
+    bin/package-of.mjs, read only (the security ruling of 22 Dec 2026: one rule in one place). The command is this garden's core's
+    (_garden_core: the one its own config wires, or its routing table lists), never found through a path the kin can write: one that resolves
+    inside the garden is a planted stand-in and is not asked. Both forms of the path are judged by core, which resolves them itself; a path the
+    router sends to another garden repo is judged again there (`routed`, the resolved path), as that repo has it."""
+    core = _garden_core()
+    if core is None:
+        return None, "no core is wired to this garden (git config bonsai.core), so the package rule cannot be asked"
+    try:
+        cmd = (core / PACKAGE_OF).resolve(strict=True)
+    except (OSError, RuntimeError) as e:
+        return None, f"the wired core has no package rule ({core / PACKAGE_OF}: {e})"
+    garden = REPO_ROOT.resolve()
+    if cmd == garden or garden in cmd.parents:
+        return None, f"the package rule {cmd} lies inside this garden, where a kin can write; it is not asked"
+    node = shutil.which("node") or ("/opt/homebrew/bin/node" if os.path.exists("/opt/homebrew/bin/node") else None)
+    if node is None:
+        return None, "no node to ask the package rule with"
+    asks = [(REPO_ROOT, list(paths))]
+    if routed is not None:
+        repo = _repo_of(routed)
+        if repo is None:
+            return None, f"the routed path {routed} lies in no checkout the package rule can be asked of"
+        if repo.resolve() != REPO_ROOT.resolve():
+            asks.append((repo, [routed.relative_to(repo).as_posix()]))
+    for repo, ps in asks:
+        try:
+            r = subprocess.run([node, str(cmd), "--pot", str(repo), "--", *ps], capture_output=True, text=True, timeout=20)
+        except Exception as e:  # noqa: BLE001 - a timeout or a failure to run refuses
+            return None, f"the package rule did not answer ({e})"
+        answers = []
+        for line in (r.stdout or "").splitlines():
+            try:
+                answers.append(json.loads(line))
+            except ValueError:
+                return None, f"the package rule answered something unreadable: {line[:120]!r}"
+        if r.returncode != 0 or len(answers) != len(ps) or any("error" in a or not isinstance(a.get("inside"), bool) for a in answers):
+            why = next((a.get("error") for a in answers if "error" in a), None) or (r.stderr or "").strip()[:200] or f"exit {r.returncode}"
+            return None, f"the package rule could not judge it ({why})"
+        pkg = next((a.get("package") for a in answers if a["inside"]), None)
+        if pkg:
+            return (str(pkg) if repo == REPO_ROOT else f"{repo.name}:{pkg}"), None
+    return None, None
+
+
+def _package_guard(path: str, resolved: "Path | None", action: str = "write", end: "str | None" = None) -> "str | None":
+    """No mutating tool writes inside a sealed package (arrival rehearsal F12, 22 Dec 2026). An installed package is one sealed MANIFEST.json over
+    every file: a change by any hand breaks it, and core's seal-staged refuses to re-seal inside one. Core's rule decides (_package_rule), on the
+    path as written and on where it resolves. Fails closed: when the rule cannot be asked, or cannot judge, the write is refused. The one
+    exception is a garden with no core wired, where only agents/ is refused, since that is where a body lives; home/ is unaffected.
+    The window: the rule is asked immediately before the write, and the write follows the path as it then stands; a link swapped in between the
+    two is not seen. Its owner rebuilds a package at home and it is placed again whole."""
+    forms, routed = [path], None
+    if resolved is not None:
+        try:
+            rel = resolved.resolve().relative_to(REPO_ROOT.resolve()).as_posix()
+            if rel not in forms:
+                forms.append(rel)
+        except ValueError:
+            routed = resolved  # the router sends it to another garden repo: judged there too
+    where = f" (the {end} of this move)" if end else ""
+    pkg, why = _package_rule(forms, routed)
+    if why is not None:
+        if _garden_core() is None and not any(Path(f).parts[:1] == ("agents",) for f in forms):
+            return None
+        return f"Error: '{path}'{where}: {why}; refused, nothing written."
+    if pkg is None:
+        return None
+    return (
+        f"Error: '{path}'{where} is inside the sealed package {pkg}: a {action} there breaks its manifest, so no tool "
+        "makes one. Its owner rebuilds the package at home and it is placed again whole; their own files live under "
+        "home/<slug>/."
+    )
+
+
 def _judge(
     path: str,
     caller: str,
@@ -2383,6 +2538,9 @@ def _judge(
             refusal = _vault_guard(path, action, end)
             if refusal is not None:
                 return refusal, None
+        refusal = _package_guard(path, resolved, action, end)
+        if refusal is not None:
+            return refusal, None
         for form in forms:
             for guard in (_self_memory_guard, _home_access_guard):
                 refusal = guard(form, caller, allow_bootstrap=allow_bootstrap, allow_shared=allow_shared)
@@ -2504,6 +2662,14 @@ def _wired_rt(pot: Path) -> Path | None:
     return Path(p) if r.returncode == 0 and p else None
 
 
+def _kept_arrival(slug: str) -> bool:
+    """True when the roster's row for `slug` records an accepted arrival who kept their own key (carried-from)."""
+    reg = _roster() or {}
+    rows = reg.get("agents", []) if isinstance(reg, dict) else []
+    row = next((a for a in rows if isinstance(a, dict) and a.get("slug") == slug), None)
+    return bool(row and isinstance(row.get("carried-from"), dict))
+
+
 def _seal_cmd(slug: str, path: str, file: Path | None = None) -> str:
     """The command that seals `path` as `slug`, for the garden being SERVED — resolved, never assumed.
     A pot with bonsai.core wired: core's keys.mjs seal-staged, by that absolute core path. Any other garden: the
@@ -2526,7 +2692,9 @@ def _seal_cmd(slug: str, path: str, file: Path | None = None) -> str:
         if core is not None:
             keys = core / _KEYS_MJS_REL
             note = "" if keys.is_file() else f"   # NOTE: {keys} does not exist; check the pot's bonsai.core"
-            return f"node {keys} seal-staged --pot {REPO_ROOT} --as {slug} -- {path}{note}"
+            # a kin who came with their own key seals with that key, through their home's custody; never this garden's salt (F13)
+            home = " --home-pot <their home's pot>" if _kept_arrival(slug) else ""
+            return f"node {keys} seal-staged --pot {REPO_ROOT} --as {slug}{home} -- {path}{note}"
     cands = [SERVER_ROOT / _SEAL_STAGED_REL]
     rt = _wired_rt(REPO_ROOT)
     if rt is not None:
@@ -2732,6 +2900,12 @@ async def bonsai_read_file(
         return f"Error: {e}"
 
     if not p.exists():
+        carried = _arrival_shared_copy(path, _caller)
+        if isinstance(carried, str):
+            return carried
+        if carried is not None:
+            text, src = carried
+            return f"<!-- source: {src} (your package's sealed copy; this garden keeps no {path}) -->\n{text}"
         return f"Error: '{path}' does not exist."
     if not p.is_file():
         return f"Error: '{path}' is a directory. Use bonsai_list_directory instead."

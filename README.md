@@ -2,8 +2,8 @@
 
 rt is the runtime of a Bonsai Garden. It holds the gate every commit in a garden's pot passes, a doctor that says whether a host and a pot are ready, and the garden's MCP: the server a garden's sessions read and write the garden through. It is not installed by hand: the garden's seed (`bonsai-garden-seed`) installs it, and only when every byte checks out.
 
-> [!note] Release candidate, 0.9.11-rc
-> This is rt 0.9.11-rc, and the seed of the same version is its twin: the seed and rt share one version line, and a number only one of them needed is skipped by the other. A label never orders a version: to every check, 0.9.11-rc is 0.9.11. The garden's MCP is locked past three critical advisories (anyio, pyjwt, certifi), so the seed takes rt 0.9.0 or newer; a pot on an older rt moves with `install-runtime --upgrade`. What comes before 1.0 is in the seed's README.
+> [!note] Release candidate, 0.9.15-rc
+> This is rt 0.9.15-rc, and the seed of the same version is its twin: the seed and rt share one version line, and a number only one of them needed is skipped by the other. A label never orders a version: to every check, 0.9.15-rc is 0.9.15. The garden's MCP is locked past three critical advisories (anyio, pyjwt, certifi), so the seed takes rt 0.9.0 or newer; a pot on an older rt moves with `install-runtime --upgrade`. What comes before 1.0 is in the seed's README.
 
 ## Where it runs
 
@@ -51,6 +51,35 @@ In the commands, `<seed>` is your copy of the seed, and `<rt>` is the rt the see
    node <rt>/tools/rt/host-service.mjs install --pot <your pot>
    node <rt>/tools/rt/host-service.mjs probe   --pot <your pot>
    ```
+
+## Upgrading to a newer rt
+
+A newer rt goes in the same way the first one did, with `--upgrade`, and the service moves to it last. Never copy a newer rt over the old one, and never edit `runtime.json` by hand: the pot names its rt there, and the garden's MCP refuses an rt the pot does not name.
+
+1. **Install the newer rt.** The old one is kept beside it.
+
+   ```bash
+   node <seed>/skills/bonsai-garden-keys/bin/keys.mjs install-runtime --pot <your pot> --from <the newer rt: a path or a URL> --upgrade --into <rt>
+   ```
+
+   Name `--into` with the folder your pot's rt is in (`git -C <your pot> config bonsai.rt` says where). Without it, the tool looks in a default folder beside your pot, named after rt, and a pot whose rt lives anywhere else is refused, because its commit gate already points elsewhere. If you have already brought that folder up to the newer rt yourself (a `git pull` in it), leave out `--upgrade`: the tool checks what the folder holds, takes it as it is, and points your pot at it. `--from` is still asked for, and goes unused.
+
+2. **Check the pot**, with the newer rt's doctor:
+
+   ```bash
+   node <rt>/tools/rt/doctor.mjs --pot <your pot>
+   ```
+
+   Go on only when it exits 0.
+
+3. **Move the service to it.** Run the install again: it replaces the running service when its definition has changed, and leaves it alone when it has not. Then probe it:
+
+   ```bash
+   node <rt>/tools/rt/host-service.mjs install --pot <your pot>
+   node <rt>/tools/rt/host-service.mjs probe   --pot <your pot>
+   ```
+
+   Restart your Claude Code or Codex session after the probe passes, so it connects to the service as it now runs.
 
 ## The garden's MCP as a service
 

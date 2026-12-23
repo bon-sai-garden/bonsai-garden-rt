@@ -5,7 +5,7 @@
 // type: script
 // tended-by: baisai
 // created: 2026-10-10
-// updated: 2026-10-24
+// updated: 2026-12-22
 // ---
 //
 //   node <rt>/tools/rt/doctor.mjs --pot <dir> [--attribution <record>]
@@ -177,6 +177,11 @@ if (coreMissing.length) {
 ok('core', `${core} (found by marker)`);
 const M = await import(pathToFileURL(path.join(core, 'skills', 'bonsai-garden-keys', 'lib', 'rt-manifest.mjs')).href);
 const PV = await import(pathToFileURL(path.join(core, 'skills', 'bonsai-garden-keys', 'lib', 'pot-verdict.mjs')).href); // the one reader of a pot's own lab-preview switch
+// the commit gate's one rule for an arrival's carried body, read here rather than copied (arrival rehearsal F23); a core older
+// than that rule has none, and its carried files are read one by one as before, which says so below. A core older than 0.9.8-rc
+// has no published-package.mjs at all: read as a core without the rule, never a crash (the arrival rehearsal's solo re-run, 23 Dec)
+const ppFile = path.join(core, 'skills', 'bonsai-garden-keys', 'lib', 'published-package.mjs');
+const PP = fs.existsSync(ppFile) ? await import(pathToFileURL(ppFile).href) : {};
 
 // 4. rt: its files against the pot's install record (runtime.json), and core's minimum
 if (!rt) {
@@ -251,7 +256,27 @@ if (!fs.existsSync(reg)) {
   const exempt = [];
   let custody = 0,
     softened = 0;
+  // an arrival's carried body is checked as the commit gate checks it: one sealed package under the published keys, its accepted
+  // passport in the ledger, its lineage attestation the package's own; never file by file against this pot's registry, which
+  // does not hold the keys that sealed it
+  const carried = [];
+  let regAll = null;
+  try {
+    regAll = JSON.parse(fs.readFileSync(reg, 'utf8'));
+  } catch {
+    /* unreadable: the per-file check below says so */
+  }
+  const regRows = regAll && typeof PP.carriedVerdict === 'function' ? regAll : null;
+  const arrivals = (regAll?.agents ?? []).some((r) => r?.['carried-from']);
+  const seen = new Map();
   for (const rel of tracked) {
+    if (regRows) {
+      const c = await PP.carriedVerdict(pot, rel, regRows, seen);
+      if (c) {
+        if (c.first) c.ok ? carried.push(c.line) : bad.push(c.why);
+        continue;
+      }
+    }
     const { ok: good, v: vv, softened: sf } = verdict(rel);
     if (sf) softened++;
     if (good) continue;
@@ -270,7 +295,7 @@ if (!fs.existsSync(reg)) {
   else if (!bad.length)
     ok(
       'seals',
-      `${tracked.length - exempt.length} of ${tracked.length} committed file(s) verify against this pot's registry${exemptSaid}`,
+      `${tracked.length - exempt.length} of ${tracked.length} committed file(s) verify against this pot's registry${carried.length ? `, an arrival's carried body as its whole package under the published keys` : ''}${exemptSaid}`,
     );
   else {
     fail(
@@ -279,6 +304,8 @@ if (!fs.existsSync(reg)) {
     );
     if (custody) note('test keys', PV.NOT_LAB_NOTE);
   }
+  for (const line of carried) note('arrival', line);
+  if (!regRows && arrivals) note('arrival', `this core (${core}) has no carriedVerdict: an arrival's carried body is read file by file and fails; install the newer core first`);
   if (exempt.length)
     note(
       'generated',

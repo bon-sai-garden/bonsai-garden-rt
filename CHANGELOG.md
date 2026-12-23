@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.15-rc (in progress)
+
+A release candidate, still tested before 1.0.
+
+**Nothing is written inside a sealed package.** A body that holds a `MANIFEST.json` beside its seal is one sealed whole: a change by any hand breaks it, and nothing at the host may re-seal it. Every writing tool now refuses a path inside one, as written or as it resolves, and says that its owner rebuilds it at home. The kin's own files, under `home/<slug>/`, are written as before.
+
+**The rule for what is inside a package is core's, and the runtime asks it.** Before every write, append, move and delete, the runtime asks the core this garden uses (the one its config wires, or the one its routing table lists beside it) through core's `package-of.mjs`, read only, for the path as written and as it resolves. A write the router sends to another garden repo is asked there too. The runtime keeps no copy of the rule. It refuses whenever the rule cannot be asked or cannot judge: no core, a core without the rule, a rule found inside the garden itself, a failure, a timeout, an answer it cannot read. With no core at all, only writes under `agents/` are refused, since that is where bodies live. The remaining window: the rule is asked immediately before the write, and a link swapped in between the two is not seen.
+
+**Install core before this runtime.** A core that does not yet carry the rule refuses every write, `home/` included, so this release follows the core that brings `package-of.mjs`, never the other way. A runtime served from a garden wired to no core asks the core its routing table lists beside it.
+
+**The signing gate signs the kin's half of a certificate.** A kin whose home is a garden that signs only through its gate could not sign their half of a host's certificate: the gate signed consent, exit and entry statements and nothing else, and a certificate is one canonical JSON line with no format line. The gate's statement verb now takes it as a second wire form: recognised by its whole opening, a closed schema rebuilt in core's fixed order and held to byte equality, the kin's half only. Role gardener on a certificate is refused before any key, and a null id is refused. **The gate is rebuilt and installed by the gardener's own hand;** until then a certificate half from such a home is refused at the gate, with nothing written.
+
+**The doctor checks an arriving kin's body as the commit gate does.** A kin who arrived from another garden brings their body as one sealed package, sealed with keys this garden does not hold. The commit gate checked that body as a whole, under the published keys; the doctor checked the body's files one by one against this garden's own list and failed every garden that had taken an arrival. Both now ask core's one rule, so they cannot disagree. With a core older than that rule, the doctor says so and asks for the newer core first.
+
+**Residual, named:** the runtime does not yet verify the seal of core's `package-of.mjs` and `package-guard.mjs` before it asks them. Where core is a checkout a kin can write, a changed rule could weaken the guard. The fix is to verify both sidecars once per process and refuse when they do not verify; it is owed.
+
+**A kin who arrived from another garden reads the shared documents from their own package.** A host garden need not keep `agents/shared/`. When the host keeps none, an arrival's read of `agents/shared/<name>.md` is served from their package's `assets/<name>.md`, and the reply names that source. This happens only while the package's integrity line reads ok, and only with the bytes the package's manifest lists. A kin of this garden is served nothing instead.
+
+**The service never seals for a kin who kept their own key.** No salt of the host derives that key, so the service refuses, whatever the host's custody. The refusal names the kept-key path: `seal-staged --as <slug> --home-pot <their home's pot>`.
+
 ## 0.9.11-rc
 
 A release candidate, still tested before 1.0.
